@@ -210,7 +210,7 @@ Components are **coupled**. Safe vs risky:
 
 - `traefik:v3.3` + plugins `crowdsec-bouncer-traefik-plugin` / `coraza-http-wasm-traefik`
 - `crowdsecurity/crowdsec:v1.6.9`
-- `postgres:16-alpine`, `nginx:1.27-alpine`
+- `postgres:16-alpine`, `nginx:1.30.8-alpine` (NGINX2Root-patched; do not use 1.27.x)
 - Default CRS `v4.14.0`
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  

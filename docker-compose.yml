@@ -79,7 +79,8 @@ services:
     read_only: true
 
   gate-errors:
-    image: nginx:1.27-alpine
+    # Patched for NGINX2Root (>= 1.30.7 / 1.31.9). Do not use 1.27.x.
+    image: nginx:1.30.8-alpine
     container_name: gate-errors
     restart: always
     volumes:

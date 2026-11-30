@@ -1,0 +1,25 @@
+---
+description: Mirror The Gate changes from c:\the-gate to the Desktop project copy
+alwaysApply: true
+---
+
+# Sync Desktop copy of The Gate
+
+Canonical working tree: `c:\the-gate`  
+Mirror destination: `C:\Users\info\Desktop\CURSOR PROJECTS\The Gate`
+
+Whenever you create, edit, delete, rename, or move project files under `c:\the-gate`, **apply the same change contestualmente** to the Desktop copy (same relative path), in the same turn—do not wait for the user to ask.
+
+## Do sync
+- Source code, Docker/Compose, Traefik/Coraza/CrowdSec configs, scripts, docs, CI, LICENSE/NOTICE, `.cursor/rules`, and other tracked project files
+
+## Do not sync
+- `.env` and other secrets
+- Runtime/local data: `data/`, `logs/`, backups, DB volumes
+- Build artifacts / deps: `node_modules/`, `dist/`, `frontend/dist/`, Go `vendor/` if present
+- Git-only local state (`.git/`) unless the user explicitly asks
+
+## How
+- Prefer the same edit (Write/StrReplace/Delete) on both paths, or `Copy-Item` of the changed file(s) after editing `c:\the-gate`
+- If a file exists only on one side and the change is meant for the product, keep both trees aligned
+- Briefly note in the reply that the Desktop copy was updated

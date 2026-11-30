@@ -5,7 +5,8 @@ RUN npm install
 COPY . .
 RUN npx vite build
 
-FROM nginx:1.27-alpine
+# Patched for NGINX2Root (CVE-2026-123007 and related): need >= 1.30.7 / 1.31.9
+FROM nginx:1.30.8-alpine
 RUN apk add --no-cache openssl \
   && openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
     -keyout /etc/nginx/gate.key -out /etc/nginx/gate.crt \
