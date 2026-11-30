@@ -50,13 +50,32 @@ type trafficCacheEntry struct {
 	raw []byte
 }
 
+func newCrowdSecClient(cfg config.Config) *crowdsec.Client {
+	// Reads use the bouncer API key; writes need machine JWT (not the bouncer key).
+	key := cfg.BouncerKey
+	if cfg.CrowdsecLAPIKey != "" {
+		key = cfg.CrowdsecLAPIKey
+	}
+	cs := crowdsec.New(cfg.CrowdsecLAPI, key)
+	login, pass := cfg.CrowdsecMachineID, cfg.CrowdsecMachinePassword
+	if login == "" || pass == "" {
+		if l, p, err := crowdsec.LoadMachineCredentials(cfg.CrowdsecCredentialsFile); err == nil {
+			login, pass = l, p
+		}
+	}
+	if login != "" && pass != "" {
+		cs.WithMachine(login, pass)
+	}
+	return cs
+}
+
 func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	s := &Server{
 		cfg:    cfg,
 		db:     db,
 		syncer: syncer,
-		cs:     crowdsec.New(cfg.CrowdsecLAPI, cfg.CrowdsecLAPIKey),
+		cs:     newCrowdSecClient(cfg),
 		bf:     authz.NewBruteForce(db, 5, 15*time.Minute, 15*time.Minute),
 		oidc:   authz.NewOIDC(cfg),
 		logs:   applogs.New(cfg.LogDir),

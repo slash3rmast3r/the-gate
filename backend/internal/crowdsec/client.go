@@ -7,23 +7,66 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 type Client struct {
-	base string
-	key  string
-	hc   *http.Client
+	base     string
+	bouncer  string // X-Api-Key — read-only decisions
+	machine  string
+	password string
+	hc       *http.Client
+
+	mu    sync.Mutex
+	token string
+	exp   time.Time
 }
 
-func New(base, key string) *Client {
+type machineCredsFile struct {
+	URL      string `yaml:"url"`
+	Login    string `yaml:"login"`
+	Password string `yaml:"password"`
+}
+
+func New(base, bouncerKey string) *Client {
 	return &Client{
-		base: stringsTrimSlash(base),
-		key:  key,
-		hc:   &http.Client{Timeout: 8 * time.Second},
+		base:    stringsTrimSlash(base),
+		bouncer: bouncerKey,
+		hc:      &http.Client{Timeout: 12 * time.Second},
 	}
+}
+
+// WithMachine enables JWT watcher auth for write operations (add/delete decisions).
+func (c *Client) WithMachine(login, password string) *Client {
+	c.machine = strings.TrimSpace(login)
+	c.password = strings.TrimSpace(password)
+	return c
+}
+
+// LoadMachineCredentials reads CrowdSec local_api_credentials.yaml (login/password).
+func LoadMachineCredentials(path string) (login, password string, err error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", "", fmt.Errorf("credentials path empty")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	var f machineCredsFile
+	if err := yaml.Unmarshal(raw, &f); err != nil {
+		return "", "", err
+	}
+	if strings.TrimSpace(f.Login) == "" || strings.TrimSpace(f.Password) == "" {
+		return "", "", fmt.Errorf("credentials file missing login/password")
+	}
+	return strings.TrimSpace(f.Login), strings.TrimSpace(f.Password), nil
 }
 
 func stringsTrimSlash(s string) string {
@@ -45,8 +88,8 @@ type Decision struct {
 }
 
 func (c *Client) Decisions(limit int) ([]Decision, error) {
-	if c.key == "" {
-		return nil, fmt.Errorf("crowdsec key empty")
+	if c.bouncer == "" {
+		return nil, fmt.Errorf("crowdsec bouncer key empty")
 	}
 	endpoint := c.base + "/v1/decisions"
 	if limit > 0 {
@@ -56,7 +99,7 @@ func (c *Client) Decisions(limit int) ([]Decision, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Api-Key", c.key)
+	req.Header.Set("X-Api-Key", c.bouncer)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, err
@@ -77,9 +120,6 @@ func (c *Client) Decisions(limit int) ([]Decision, error) {
 }
 
 func (c *Client) AddDecision(scope, value, typ, duration, reason string) error {
-	if c.key == "" {
-		return fmt.Errorf("crowdsec key empty")
-	}
 	if scope == "" {
 		scope = "Ip"
 	}
@@ -104,20 +144,15 @@ func (c *Client) AddDecision(scope, value, typ, duration, reason string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("X-Api-Key", c.key)
 	req.Header.Set("Content-Type", "application/json")
-	return c.doNoBody(req)
+	return c.doWatcher(req)
 }
 
 func (c *Client) DeleteDecision(scope, value string) error {
-	if c.key == "" {
-		return fmt.Errorf("crowdsec key empty")
-	}
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return fmt.Errorf("value required")
 	}
-	// Try common CrowdSec LAPI delete shapes (version differences).
 	attempts := []url.Values{
 		{"ip": {value}},
 		{"value": {value}},
@@ -132,8 +167,7 @@ func (c *Client) DeleteDecision(scope, value string) error {
 			last = err
 			continue
 		}
-		req.Header.Set("X-Api-Key", c.key)
-		if err := c.doNoBody(req); err != nil {
+		if err := c.doWatcher(req); err != nil {
 			last = err
 			continue
 		}
@@ -145,15 +179,105 @@ func (c *Client) DeleteDecision(scope, value string) error {
 	return last
 }
 
-func (c *Client) doNoBody(req *http.Request) error {
+func (c *Client) DeleteDecisionByID(id int) error {
+	if id <= 0 {
+		return fmt.Errorf("id required")
+	}
+	req, err := http.NewRequest(http.MethodDelete, c.base+"/v1/decisions/"+strconv.Itoa(id), nil)
+	if err != nil {
+		return err
+	}
+	return c.doWatcher(req)
+}
+
+func (c *Client) doWatcher(req *http.Request) error {
+	token, err := c.watcherToken()
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusUnauthorized {
+		// token may have expired — refresh once
+		c.mu.Lock()
+		c.token, c.exp = "", time.Time{}
+		c.mu.Unlock()
+		token, err = c.watcherToken()
+		if err != nil {
+			return err
+		}
+		req2 := req.Clone(req.Context())
+		if req.Body != nil && req.GetBody != nil {
+			bodyR, err := req.GetBody()
+			if err != nil {
+				return err
+			}
+			req2.Body = bodyR
+		}
+		req2.Header.Set("Authorization", "Bearer "+token)
+		resp2, err := c.hc.Do(req2)
+		if err != nil {
+			return err
+		}
+		defer resp2.Body.Close()
+		body2, _ := io.ReadAll(resp2.Body)
+		if resp2.StatusCode >= 300 {
+			return fmt.Errorf("crowdsec %d: %s", resp2.StatusCode, string(body2))
+		}
+		return nil
+	}
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("crowdsec %d: %s", resp.StatusCode, string(body))
 	}
 	return nil
+}
+
+func (c *Client) watcherToken() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.token != "" && time.Now().Before(c.exp.Add(-30*time.Second)) {
+		return c.token, nil
+	}
+	if c.machine == "" || c.password == "" {
+		return "", fmt.Errorf("crowdsec machine credentials missing — mount local_api_credentials.yaml or set CROWDSEC_MACHINE_ID/CROWDSEC_MACHINE_PASSWORD (bouncer keys cannot delete decisions)")
+	}
+	payload, _ := json.Marshal(map[string]string{
+		"machine_id": c.machine,
+		"password":   c.password,
+	})
+	req, err := http.NewRequest(http.MethodPost, c.base+"/v1/watchers/login", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("crowdsec login %d: %s", resp.StatusCode, string(body))
+	}
+	var out struct {
+		Token  string `json:"token"`
+		Expire string `json:"expire"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", err
+	}
+	if out.Token == "" {
+		return "", fmt.Errorf("crowdsec login returned empty token")
+	}
+	exp := time.Now().Add(50 * time.Minute)
+	if t, err := time.Parse(time.RFC3339, out.Expire); err == nil {
+		exp = t
+	}
+	c.token, c.exp = out.Token, exp
+	return c.token, nil
 }

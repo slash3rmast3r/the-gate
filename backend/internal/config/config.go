@@ -16,8 +16,11 @@ type Config struct {
 	SessionSecret     string
 	TraefikDynamicDir string
 	BouncerKey        string
-	CrowdsecLAPI      string
-	CrowdsecLAPIKey   string
+	CrowdsecLAPI             string
+	CrowdsecLAPIKey          string // bouncer/API key for reading decisions
+	CrowdsecMachineID        string // watcher login for write ops (delete/add)
+	CrowdsecMachinePassword  string
+	CrowdsecCredentialsFile  string // local_api_credentials.yaml path
 
 	// Authentik / OIDC for Gate admin UI
 	AuthMode         string // local | oidc | both
@@ -84,8 +87,11 @@ func FromEnv() Config {
 		SessionSecret:         mustEnv("GATE_SESSION_SECRET"),
 		TraefikDynamicDir:     getenv("GATE_TRAEFIK_DYNAMIC_DIR", "/traefik-dynamic"),
 		BouncerKey:            bouncer,
-		CrowdsecLAPI:          getenv("CROWDSEC_LAPI", "http://crowdsec:8080"),
-		CrowdsecLAPIKey:       lapiKey,
+		CrowdsecLAPI:            getenv("CROWDSEC_LAPI", "http://crowdsec:8080"),
+		CrowdsecLAPIKey:         lapiKey,
+		CrowdsecMachineID:       getenv("CROWDSEC_MACHINE_ID", ""),
+		CrowdsecMachinePassword: getenv("CROWDSEC_MACHINE_PASSWORD", ""),
+		CrowdsecCredentialsFile: getenv("GATE_CROWDSEC_CREDENTIALS", "/crowdsec/local_api_credentials.yaml"),
 		AuthMode:              authMode,
 		OIDCIssuer:            getenv("GATE_OIDC_ISSUER", ""),
 		OIDCClientID:          getenv("GATE_OIDC_CLIENT_ID", ""),

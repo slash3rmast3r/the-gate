@@ -65,7 +65,11 @@ export default function Decisions() {
                         className="btn"
                         onClick={() =>
                           api
-                            .deleteDecision(d.scope || d.Scope, d.value || d.Value)
+                            .deleteDecision({
+                              id: d.id || d.ID,
+                              scope: d.scope || d.Scope,
+                              value: d.value || d.Value,
+                            })
                             .then(load)
                             .catch((e) => setError(e.message))
                         }

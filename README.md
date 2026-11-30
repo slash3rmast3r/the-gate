@@ -126,8 +126,9 @@ Copy from [`.env.example`](./.env.example). Never commit a real `.env`.
 | `GATE_AUTH_MODE` | `local` \| `oidc` \| `both` |
 | `GATE_OIDC_*` | Authentik/OIDC for admin UI |
 | `AUTHENTIK_FORWARD_URL` | Outpost URL for app SSO |
-| `BOUNCER_KEY_TRAEFIK` | CrowdSec ↔ Traefik bouncer key |
-| `BOUNCER_KEY_API` / `CROWDSEC_LAPI_KEY` | Optional dedicated LAPI key for gate-api (falls back to bouncer key) |
+| `BOUNCER_KEY_TRAEFIK` | CrowdSec ↔ Traefik bouncer key (read decisions) |
+| `BOUNCER_KEY_API` / `CROWDSEC_LAPI_KEY` | Optional dedicated read key (falls back to bouncer key) |
+| `GATE_CROWDSEC_CREDENTIALS` | Path to CrowdSec `local_api_credentials.yaml` (machine JWT for **Sblocca** / write) |
 | `POSTGRES_PASSWORD` | Database password |
 | `ACME_EMAIL` | Let’s Encrypt contact |
 | `GATE_AUTO_UPDATE_PROTECTIONS` | Default auto-update CRS/Hub |

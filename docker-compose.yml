@@ -167,6 +167,10 @@ services:
       CROWDSEC_LAPI_KEY: ${CROWDSEC_LAPI_KEY:-}
       BOUNCER_KEY_API: ${BOUNCER_KEY_API:-}
       BOUNCER_KEY_TRAEFIK: ${BOUNCER_KEY_TRAEFIK}
+      # Watcher (machine) JWT for decision writes — bouncer keys are read-only
+      GATE_CROWDSEC_CREDENTIALS: ${GATE_CROWDSEC_CREDENTIALS:-/crowdsec/local_api_credentials.yaml}
+      CROWDSEC_MACHINE_ID: ${CROWDSEC_MACHINE_ID:-}
+      CROWDSEC_MACHINE_PASSWORD: ${CROWDSEC_MACHINE_PASSWORD:-}
     volumes:
       - ./traefik/dynamic:/traefik-dynamic
       - ./coraza:/coraza
@@ -174,6 +178,7 @@ services:
       - ./errorpages:/errorpages
       - ./data/geoip:/geoip:ro
       - ./data/traefik/letsencrypt:/letsencrypt
+      - ./data/crowdsec/config/local_api_credentials.yaml:/crowdsec/local_api_credentials.yaml:ro
     networks:
       gate:
         ipv4_address: ${SUBNET_PREFIX:-172.23.223}.4
