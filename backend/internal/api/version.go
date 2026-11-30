@@ -4,4 +4,4 @@
 package api
 
 // Version is set at link time via -ldflags; default matches the release train.
-var Version = "0.5.1"
+var Version = "0.5.2"

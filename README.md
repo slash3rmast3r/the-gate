@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.1** |
+| **Version** | **0.5.2** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -220,10 +220,15 @@ Components are **coupled**. Safe vs risky:
 - `crowdsecurity/crowdsec:v1.6.9`
 - `postgres:16-alpine`, `nginx:1.30.8-alpine` (NGINX2Root-patched; do not use 1.27.x)
 - Default CRS from [`crs-version.txt`](./crs-version.txt) (currently `v4.14.0`)
-- Product images report version **0.5.1** (`/api/version`, Dashboard)
+- Product images report version **0.5.2** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What’s new in 0.5.2
+
+- Dashboard recent-audit card: compact timestamps, table stays inside the card (no overflow)
+- Traffic: **Live on/off** toggle (10s auto-refresh, preference kept in the browser)
 
 ### What’s new in 0.5.1
 

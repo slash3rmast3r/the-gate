@@ -8,6 +8,13 @@ function nearestCert(certs: CertificateInfo[]): CertificateInfo | null {
   return [...certs].sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999))[0];
 }
 
+function formatWhen(iso?: string) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { dateStyle: "short", timeStyle: "medium" });
+}
+
 export default function Dashboard() {
   const { t } = useI18n();
   const [error, setError] = useState("");
@@ -145,24 +152,28 @@ export default function Dashboard() {
           {audit.length === 0 ? (
             <p style={{ margin: 0, color: "var(--muted)" }}>{t("audit.noEvents")}</p>
           ) : (
-            <table className="table" style={{ fontSize: "0.85rem" }}>
-              <thead>
-                <tr>
-                  <th>{t("audit.when")}</th>
-                  <th>{t("audit.action")}</th>
-                  <th>{t("audit.actor")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {audit.map((r) => (
-                  <tr key={r.id}>
-                    <td className="mono">{r.created_at}</td>
-                    <td>{r.action}</td>
-                    <td>{r.actor}</td>
+            <div className="table-wrap compact">
+              <table className="table" style={{ fontSize: "0.85rem" }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: "42%" }}>{t("audit.when")}</th>
+                    <th style={{ width: "36%" }}>{t("audit.action")}</th>
+                    <th style={{ width: "22%" }}>{t("audit.actor")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {audit.map((r) => (
+                    <tr key={r.id}>
+                      <td className="mono" title={r.created_at}>
+                        {formatWhen(r.created_at)}
+                      </td>
+                      <td title={r.action}>{r.action}</td>
+                      <td title={r.actor}>{r.actor}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </article>
       </div>

@@ -243,6 +243,9 @@ export const translations = {
       topClients: "Top clients",
       noClientData: "No client data yet.",
       ip: "IP",
+      liveOn: "Live: on",
+      liveOff: "Live: off",
+      liveHint: "Auto-refresh traffic every 10 seconds",
     },
     decisions: {
       title: "Decisions",
@@ -631,6 +634,9 @@ export const translations = {
       topClients: "Client principali",
       noClientData: "Nessun dato client.",
       ip: "IP",
+      liveOn: "Live: attivo",
+      liveOff: "Live: spento",
+      liveHint: "Aggiorna automaticamente il traffico ogni 10 secondi",
     },
     decisions: {
       title: "Decisioni",
