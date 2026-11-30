@@ -4,6 +4,7 @@
 
 | | |
 |---|---|
+| **Version** | **0.5.0** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -15,21 +16,25 @@ The Gate is **not** a binary fork of SafeLine. It orchestrates open components (
 
 ## What you get
 
+- **Dashboard** — health, apps, decisions, certs, protections, recent audit
 - **Applications** — public host → upstream, WAF mode, rate limit, auth, geo-block, TLS
 - **Traefik v3** — routing, Let’s Encrypt, middlewares
 - **CrowdSec** — decisions + AppSec (with Hub updates)
-- **Coraza + OWASP CRS** — WAF ruleset
-- **Security rules** — Cloudflare-style conditions (per-app or global)
-- **Antibot JS challenge**, **DNSBL**, **bad-behavior auto-ban** (CrowdSec)
+- **Coraza + OWASP CRS** — WAF ruleset (`crs-version.txt` is the single CRS pin)
+- **Unified edge check** — one Traefik `forwardAuth` (`gate-check` → `/internal/check`) for deny groups, geo, antibot, DNSBL, security rules (cached)
+- **Security rules** — Cloudflare-style conditions (per-app or global); regex validated server-side
+- **Antibot JS challenge**, **DNSBL** (IPv4 + best-effort IPv6), **bad-behavior auto-ban** (CrowdSec)
 - **WWW redirect**, custom request/response headers, WebSocket sticky cookie
-- **Allow / Deny** IP groups, traffic view, decisions, audit, certificates UI
-- **Bulk actions** on selected applications
+- **Allow / Deny** IP groups (deny enforced at the edge + CrowdSec decisions), traffic sparklines, decisions, audit filters, certificates UI
+- **Bulk actions** on selected applications; import reports skipped apps
+- **RBAC** — local admin; OIDC users default to **viewer** unless listed in `GATE_ADMIN_USERS`
 - **i18n** EN/IT, panel themes, custom error pages
 
 ```text
 Internet  →  Traefik :80 / :443
                ├─ CrowdSec (ban + AppSec) + Coraza CRS
-               ├─ rate-limit / geo-block / custom rules / auth
+               ├─ gate-check (deny / geo / antibot / DNSBL / rules)
+               ├─ rate-limit / auth
                └─ your upstreams
 
 Admin UI  →  https://<host>:9444   (gate-ui → gate-api → Postgres)
@@ -116,11 +121,13 @@ Copy from [`.env.example`](./.env.example). Never commit a real `.env`.
 |----------|---------|
 | `GATE_PORT` | Admin UI HTTPS port (default `9444`) |
 | `GATE_ADMIN_USER` / `GATE_ADMIN_PASSWORD` | Local login (password re-synced from env on API start) |
-| `GATE_SESSION_SECRET` | Session cookie secret |
+| `GATE_ADMIN_USERS` | Comma list of admin usernames/emails (OIDC); others get **viewer** |
+| `GATE_SESSION_SECRET` | Session cookie secret (`Secure` + `SameSite=Strict`) |
 | `GATE_AUTH_MODE` | `local` \| `oidc` \| `both` |
 | `GATE_OIDC_*` | Authentik/OIDC for admin UI |
 | `AUTHENTIK_FORWARD_URL` | Outpost URL for app SSO |
 | `BOUNCER_KEY_TRAEFIK` | CrowdSec ↔ Traefik bouncer key |
+| `BOUNCER_KEY_API` / `CROWDSEC_LAPI_KEY` | Optional dedicated LAPI key for gate-api (falls back to bouncer key) |
 | `POSTGRES_PASSWORD` | Database password |
 | `ACME_EMAIL` | Let’s Encrypt contact |
 | `GATE_AUTO_UPDATE_PROTECTIONS` | Default auto-update CRS/Hub |
@@ -211,10 +218,19 @@ Components are **coupled**. Safe vs risky:
 - `traefik:v3.3` + plugins `crowdsec-bouncer-traefik-plugin` / `coraza-http-wasm-traefik`
 - `crowdsecurity/crowdsec:v1.6.9`
 - `postgres:16-alpine`, `nginx:1.30.8-alpine` (NGINX2Root-patched; do not use 1.27.x)
-- Default CRS `v4.14.0`
+- Default CRS from [`crs-version.txt`](./crs-version.txt) (currently `v4.14.0`)
+- Product images report version **0.5.0** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
-After any image bump: backup → deploy → check `docker compose ps`, admin login, one HTTPS app, WAF/rules, certificates page.
+After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What’s new in 0.5.0
+
+- Deny IP groups actually enforced (`/internal/check` + CrowdSec decisions)
+- Single `gate-check` middleware (cached apps/rules) instead of four separate forwardAuth hops
+- Dashboard home, audit filters/pagination, traffic series for sparklines
+- Admin/viewer RBAC, persisted login lockouts, optional separate CrowdSec LAPI key
+- nginx **1.30.8** (NGINX2Root-patched), CI smoke + GitHub Release on `v*` tags
 
 ---
 
@@ -222,9 +238,9 @@ After any image bump: backup → deploy → check `docker compose ps`, admin log
 
 | Piece | Status | Path |
 |-------|--------|------|
-| **CI pipeline** | Present | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Gitleaks, Go vet/build/test, frontend build, Compose validate, Docker build |
-| **Release** | Present | [`.github/workflows/release.yml`](./.github/workflows/release.yml) — tag `v*` → GHCR (`the-gate-api`, `the-gate-ui`) |
-| **Renovate** | Present | [`renovate.json`](./renovate.json) — Compose/Dockerfile, Go/npm, Actions, Traefik plugin pins, CRS pin |
+| **CI pipeline** | Present | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Gitleaks, Go vet/build/test, frontend build, Compose validate, Docker build, compose smoke |
+| **Release** | Present | [`.github/workflows/release.yml`](./.github/workflows/release.yml) — tag `v*` → GHCR + GitHub Release notes |
+| **Renovate** | Present | [`renovate.json`](./renovate.json) — Compose/Dockerfile, Go/npm, Actions, Traefik plugin pins, `crs-version.txt` |
 
 Enable the **Renovate GitHub App** on the repository so dependency PRs are opened automatically. Majors for Docker/plugins require approval (no blind `:latest`).
 
@@ -312,7 +328,9 @@ renovate.json                 # dependency updates
 3. Cloudflare orange-cloud can break HTTP-01 Let’s Encrypt — grey-cloud during issue or use DNS-01.
 4. Host upstreams: `http://host.docker.internal:<port>` (configured on Traefik).
 5. Geo-block needs GeoLite2 under `./data/geoip` (see `GATE_GEOIP_DB`).
-6. Never commit secrets; see [`SECURITY.md`](./SECURITY.md).
+6. After deploy with RBAC, **re-login** so sessions carry `role`. OIDC non-admins need `GATE_ADMIN_USERS` to write.
+7. Prefer host logrotate for Traefik `access.log` / `traefik.log` (retention does not truncate live files).
+8. Never commit secrets; see [`SECURITY.md`](./SECURITY.md).
 
 ---
 

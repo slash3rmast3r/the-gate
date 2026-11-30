@@ -150,7 +150,7 @@ export const api = {
   authOptions: () =>
     req<{ local: boolean; oidc: boolean; auth_mode: string }>("/api/auth/options"),
   login: (username: string, password: string) =>
-    req<{ username: string }>("/api/login", {
+    req<{ username: string; role?: string }>("/api/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
     }),

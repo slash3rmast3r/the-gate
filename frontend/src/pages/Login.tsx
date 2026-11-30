@@ -4,7 +4,7 @@ import { BRAND } from "../lib/brand";
 import { useI18n } from "../i18n/I18nProvider";
 import { Lang } from "../i18n/translations";
 
-export default function Login({ onSuccess }: { onSuccess: (u: string) => void }) {
+export default function Login({ onSuccess }: { onSuccess: (u: { username: string; role?: string }) => void }) {
   const { lang, setLang, t } = useI18n();
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
@@ -22,7 +22,7 @@ export default function Login({ onSuccess }: { onSuccess: (u: string) => void })
     setError("");
     try {
       const res = await api.login(username, password);
-      onSuccess(res.username);
+      onSuccess({ username: res.username, role: res.role || "admin" });
     } catch (err: any) {
       setError(err.message || t("login.failed"));
     } finally {

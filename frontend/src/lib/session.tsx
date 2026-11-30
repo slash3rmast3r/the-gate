@@ -17,5 +17,6 @@ export function useSession() {
 
 export function useCanWrite() {
   const s = useSession();
-  return !s?.role || s.role !== "viewer";
+  // Explicit viewer is read-only; missing role is treated as admin for local sessions.
+  return s?.role !== "viewer";
 }

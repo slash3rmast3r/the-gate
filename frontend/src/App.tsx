@@ -36,7 +36,7 @@ export default function App() {
   if (!session) {
     return (
       <Login
-        onSuccess={(u) => setSession({ username: u })}
+        onSuccess={(u) => setSession({ username: u.username, role: u.role || "admin" })}
       />
     );
   }
