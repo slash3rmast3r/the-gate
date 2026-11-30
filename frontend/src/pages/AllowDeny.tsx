@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, IPGroup } from "../lib/api";
 import { useI18n } from "../i18n/I18nProvider";
+import { useCanWrite } from "../lib/session";
 
 const blank: Partial<IPGroup> = { name: "", kind: "allow", cidrs: "", notes: "" };
 
 export default function AllowDeny() {
   const { t } = useI18n();
+  const canWrite = useCanWrite();
   const [groups, setGroups] = useState<IPGroup[]>([]);
   const [form, setForm] = useState<Partial<IPGroup>>(blank);
   const [editing, setEditing] = useState<string | null>(null);
@@ -42,6 +44,7 @@ export default function AllowDeny() {
         </div>
       </div>
       {error && <div className="error">{error}</div>}
+      {canWrite && (
       <form className="panel form" onSubmit={submit} style={{ marginBottom: 18 }}>
         <h3 style={{ margin: 0 }}>{editing ? t("allowDeny.edit") : t("allowDeny.new")}</h3>
         <label>
@@ -74,6 +77,7 @@ export default function AllowDeny() {
           {editing && <button className="btn" type="button" onClick={() => { setEditing(null); setForm(blank); }}>{t("common.cancel")}</button>}
         </div>
       </form>
+      )}
 
       <div className="grid">
         {groups.map((g) => (
@@ -85,17 +89,22 @@ export default function AllowDeny() {
             <pre className="mono" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{g.cidrs}</pre>
             <div className="meta">{t("allowDeny.hitCount")}: <strong>{g.hit_count ?? 0}</strong></div>
             {g.notes && <p style={{ color: "var(--muted)", margin: 0 }}>{g.notes}</p>}
-            <div className="row">
-              <button className="btn" onClick={() => { setEditing(g.id); setForm(g); }}>{t("allowDeny.editAction")}</button>
-              <button
-                className="btn danger"
-                onClick={() => {
-                  if (confirm(`${t("allowDeny.deleteConfirm")} ${g.name}?`)) api.deleteIPGroup(g.id).then(load).catch((e) => setError(e.message));
-                }}
-              >
-                {t("common.delete")}
-              </button>
-            </div>
+            {g.kind === "deny" && (
+              <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.85rem" }}>{t("allowDeny.denyEnforced")}</p>
+            )}
+            {canWrite && (
+              <div className="row">
+                <button className="btn" onClick={() => { setEditing(g.id); setForm(g); }}>{t("allowDeny.editAction")}</button>
+                <button
+                  className="btn danger"
+                  onClick={() => {
+                    if (confirm(`${t("allowDeny.deleteConfirm")} ${g.name}?`)) api.deleteIPGroup(g.id).then(load).catch((e) => setError(e.message));
+                  }}
+                >
+                  {t("common.delete")}
+                </button>
+              </div>
+            )}
           </article>
         ))}
       </div>

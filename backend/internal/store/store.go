@@ -15,7 +15,7 @@ func Open(dsn string) (*gorm.DB, error) {
 }
 
 func Migrate(db *gorm.DB) error {
-	return db.AutoMigrate(&models.User{}, &models.Application{}, &models.AuditEntry{}, &models.Setting{}, &models.IPGroup{}, &models.SecurityRule{})
+	return db.AutoMigrate(&models.User{}, &models.Application{}, &models.AuditEntry{}, &models.Setting{}, &models.IPGroup{}, &models.SecurityRule{}, &models.LoginLockout{})
 }
 
 func EnsureAdmin(db *gorm.DB, user, pass string) error {
@@ -109,13 +109,51 @@ func AddAudit(db *gorm.DB, actor, action, target, detail string) {
 	}).Error
 }
 
-func ListAudit(db *gorm.DB, limit int) ([]models.AuditEntry, error) {
+func ListAudit(db *gorm.DB, limit, offset int, actor, action string) ([]models.AuditEntry, error) {
 	if limit <= 0 {
 		limit = 50
 	}
+	if limit > 500 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	var rows []models.AuditEntry
-	err := db.Order("created_at desc").Limit(limit).Find(&rows).Error
+	q := db.Order("created_at desc")
+	if actor = strings.TrimSpace(actor); actor != "" {
+		q = q.Where("actor ILIKE ?", "%"+actor+"%")
+	}
+	if action = strings.TrimSpace(action); action != "" {
+		q = q.Where("action ILIKE ?", "%"+action+"%")
+	}
+	err := q.Offset(offset).Limit(limit).Find(&rows).Error
 	return rows, err
+}
+
+// CreateApplicationImport inserts an app without forcing defense toggles when explicitly false.
+func CreateApplicationImport(db *gorm.DB, a *models.Application) error {
+	a.Host = strings.ToLower(strings.TrimSpace(a.Host))
+	a.UpstreamURL = strings.TrimSpace(a.UpstreamURL)
+	if a.WAFMode == "" {
+		a.WAFMode = "full"
+	}
+	if a.RateLimit == "" {
+		a.RateLimit = "soft"
+	}
+	if strings.TrimSpace(a.PathPrefix) == "" {
+		a.PathPrefix = "/"
+	}
+	if a.AuthMode == "" {
+		a.AuthMode = "none"
+	}
+	if a.BasicAuthRealm == "" {
+		a.BasicAuthRealm = "The Gate"
+	}
+	if a.DefenseMode == "" {
+		a.DefenseMode = "normal"
+	}
+	return db.Create(a).Error
 }
 
 func ListIPGroups(db *gorm.DB) ([]models.IPGroup, error) {

@@ -4,16 +4,16 @@
 package api
 
 import (
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/overthecloud/the-gate/internal/models"
-	"github.com/overthecloud/the-gate/internal/store"
 )
 
-// rulesCheck is Traefik forwardAuth for Cloudflare-like security rules.
+// rulesCheck is Traefik forwardAuth for Cloudflare-like security rules (legacy endpoint).
 func (s *Server) rulesCheck(c *gin.Context) {
 	host := forwardedHost(c)
 	uri := firstNonEmpty(c.GetHeader("X-Forwarded-Uri"), c.GetHeader("X-Forwarded-URI"), c.Request.URL.RequestURI())
@@ -22,63 +22,17 @@ func (s *Server) rulesCheck(c *gin.Context) {
 	ua := c.GetHeader("User-Agent")
 	path, query := splitURI(uri)
 
-	apps, err := store.ListApplications(s.db)
-	if err != nil {
-		c.Status(http.StatusOK)
-		return
-	}
-	var app *models.Application
-	for i := range apps {
-		a := &apps[i]
-		if !a.Enabled {
-			continue
-		}
-		if hostMatchesApp(*a, host) {
-			app = a
-			break
-		}
-	}
+	apps, rules, _ := s.cache.Snapshot()
+	app := findAppForHost(apps, host)
 
-	rules, err := store.ListSecurityRules(s.db)
-	if err != nil || len(rules) == 0 {
-		c.Status(http.StatusOK)
+	switch act, msg := evalSecurityRules(s.db, c, app, rules, host, uri, path, query, method, ip, ua); act {
+	case "block":
+		c.Header("Content-Type", "text/plain")
+		c.String(http.StatusForbidden, msg)
 		return
+	default:
+		c.Status(http.StatusOK)
 	}
-
-	for _, r := range rules {
-		if !r.Enabled {
-			continue
-		}
-		scope := strings.ToLower(r.Scope)
-		if scope == "global" || scope == "" {
-			// ok
-		} else if scope == "app" {
-			if app == nil || r.AppID == "" || r.AppID != app.ID.String() {
-				continue
-			}
-		} else {
-			continue
-		}
-		if !ruleMatches(r, host, uri, path, query, method, ip, ua, c) {
-			continue
-		}
-		store.BumpSecurityRuleHit(s.db, r.ID.String())
-		switch strings.ToLower(r.Action) {
-		case "allow":
-			c.Status(http.StatusOK)
-			return
-		case "log":
-			detail := method + " " + uri + " ip=" + ip
-			store.AddAudit(s.db, "rules", "security-rule-log", r.Name, detail)
-			c.Status(http.StatusOK)
-			return
-		default: // block
-			c.Header("Content-Type", "text/plain")
-			c.String(http.StatusForbidden, "blocked by security rule")
-			return
-		}
-	}
-	c.Status(http.StatusOK)
 }
 
 func hostMatchesApp(a models.Application, host string) bool {
@@ -94,7 +48,6 @@ func hostMatchesApp(a models.Application, host string) bool {
 			return true
 		}
 	}
-	// www redirect pair (service may run on apex or www while Host field is the other)
 	mode := strings.ToLower(strings.TrimSpace(a.WWWRedirect))
 	if mode == "force_www" || mode == "force_apex" {
 		h := strings.ToLower(strings.TrimSpace(a.Host))
@@ -205,4 +158,26 @@ func forwardedHost(c *gin.Context) string {
 		host = host[:i]
 	}
 	return strings.ToLower(strings.TrimSpace(host))
+}
+
+func clientIPFromRequest(c *gin.Context) string {
+	for _, h := range []string{"X-Real-Ip", "X-Forwarded-For", "Cf-Connecting-Ip"} {
+		v := strings.TrimSpace(c.GetHeader(h))
+		if v == "" {
+			continue
+		}
+		if h == "X-Forwarded-For" {
+			parts := strings.Split(v, ",")
+			v = strings.TrimSpace(parts[0])
+		}
+		if host, _, err := net.SplitHostPort(v); err == nil {
+			return host
+		}
+		return v
+	}
+	ip, _, _ := net.SplitHostPort(c.Request.RemoteAddr)
+	if ip != "" {
+		return ip
+	}
+	return c.Request.RemoteAddr
 }

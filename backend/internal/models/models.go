@@ -145,3 +145,19 @@ func (g *IPGroup) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// LoginLockout persists brute-force lockouts across API restarts.
+type LoginLockout struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
+	LockKey     string    `gorm:"uniqueIndex;size:128" json:"lock_key"`
+	Fails       int       `gorm:"default:0" json:"fails"`
+	LockedUntil time.Time `json:"locked_until"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (l *LoginLockout) BeforeCreate(tx *gorm.DB) error {
+	if l.ID == uuid.Nil {
+		l.ID = uuid.New()
+	}
+	return nil
+}

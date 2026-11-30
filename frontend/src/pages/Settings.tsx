@@ -3,6 +3,7 @@ import { api, ErrorTheme, OpsSettings } from "../lib/api";
 import { BRAND } from "../lib/brand";
 import { useI18n } from "../i18n/I18nProvider";
 import { useUiTheme } from "../theme/ThemeProvider";
+import { useCanWrite } from "../lib/session";
 import { UiThemeId } from "../theme/uiThemes";
 
 const defaults: OpsSettings = {
@@ -20,6 +21,7 @@ const defaults: OpsSettings = {
 export default function Settings() {
   const { t, lang } = useI18n();
   const { uiThemeId, themes: uiThemes, setUiThemeId } = useUiTheme();
+  const canWrite = useCanWrite();
   const [health, setHealth] = useState<any>(null);
   const [dash, setDash] = useState<any>(null);
   const [prot, setProt] = useState<any>(null);
@@ -102,7 +104,6 @@ export default function Settings() {
         <label>{t("settings.logRetention")}<input type="number" min={1} value={ops.log_retention_days} onChange={(e) => setOps({ ...ops, log_retention_days: Number(e.target.value) })} /></label>
         <label>{t("settings.errorTip")}<input value={ops.error_tip_message || ""} onChange={(e) => setOps({ ...ops, error_tip_message: e.target.value })} /></label>
         <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.85rem" }}>{t("settings.errorTipHelp")}</p>
-        <button className="btn primary" disabled={busy === "settings"} onClick={saveSettings}>{busy === "settings" ? t("settings.saving") : t("settings.saveSettings")}</button>
       </div>
 
       <div className="panel form" style={{ maxWidth: 820, marginBottom: 18 }}>
@@ -156,9 +157,7 @@ export default function Settings() {
           <input value={ops.dnsbl_zones || ""} onChange={(e) => setOps({ ...ops, dnsbl_zones: e.target.value })} />
         </label>
         <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.85rem" }}>{t("settings.dnsblZonesHelp")}</p>
-        <button className="btn primary" disabled={busy === "settings"} onClick={saveSettings}>
-          {busy === "settings" ? t("settings.saving") : t("settings.saveSettings")}
-        </button>
+        <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.85rem" }}>{t("settings.dnsblIpVersionNote")}</p>
       </div>
 
       <div className="panel" style={{ display: "grid", gap: 14, maxWidth: 820, marginBottom: 18 }}>
@@ -201,7 +200,6 @@ export default function Settings() {
         <label>{t("settings.from")}<input value={ops.smtp.from || ""} onChange={(e) => setOps({ ...ops, smtp: { ...ops.smtp, from: e.target.value } })} /></label>
         <label>{t("settings.to")}<input value={ops.smtp.to || ""} onChange={(e) => setOps({ ...ops, smtp: { ...ops.smtp, to: e.target.value } })} /></label>
         <div className="row">
-          <button className="btn primary" onClick={saveSettings}>{t("settings.saveNotificationSettings")}</button>
           <button className="btn" onClick={() => api.testNotifications().then(() => setMsg(t("settings.notificationTestSent"))).catch((e) => setMsg(e.message))}>{t("settings.sendTest")}</button>
         </div>
       </div>
@@ -318,7 +316,20 @@ export default function Settings() {
         <button className="btn primary" onClick={() => api.updateErrorPage(selectedCode, html).then(() => { setPages({ ...pages, [selectedCode]: html }); setMsg(`${t("settings.saved")} ${selectedCode}.`); }).catch((e) => setMsg(e.message))}>{t("settings.saveTemplate")}</button>
       </div>
 
-      <div className="panel" style={{ maxWidth: 640 }}>
+      {canWrite && (
+        <div className="settings-save-bar" role="region" aria-label={t("settings.saveSettings")}>
+          {msg && (
+            <pre className="mono" style={{ whiteSpace: "pre-wrap", margin: 0, flex: 1, fontSize: "0.85rem" }}>
+              {msg}
+            </pre>
+          )}
+          <button className="btn primary" disabled={busy === "settings"} onClick={saveSettings}>
+            {busy === "settings" ? t("settings.saving") : t("settings.saveSettings")}
+          </button>
+        </div>
+      )}
+
+      <div className="panel" style={{ maxWidth: 640, marginBottom: 72 }}>
         <h3 style={{ margin: "0 0 8px" }}>{t("settings.licenseCopyright")}</h3>
         <p style={{ margin: 0, color: "var(--muted)", lineHeight: 1.6 }}>
           <strong>{BRAND.product}</strong> - Copyright © 2026 <strong>{BRAND.author}</strong> - <strong>{BRAND.company}</strong>.

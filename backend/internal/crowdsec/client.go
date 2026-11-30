@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -43,11 +44,15 @@ type Decision struct {
 	Simulated bool   `json:"simulated"`
 }
 
-func (c *Client) Decisions() ([]Decision, error) {
+func (c *Client) Decisions(limit int) ([]Decision, error) {
 	if c.key == "" {
 		return nil, fmt.Errorf("crowdsec key empty")
 	}
-	req, err := http.NewRequest(http.MethodGet, c.base+"/v1/decisions", nil)
+	endpoint := c.base + "/v1/decisions"
+	if limit > 0 {
+		endpoint += "?limit=" + strconv.Itoa(limit)
+	}
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}

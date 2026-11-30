@@ -86,7 +86,6 @@ func (s *Syncer) writeApp(a models.Application, groups map[string]models.IPGroup
 			cidrs = append(cidrs, parseCIDRs(g.CIDRs)...)
 		}
 	}
-
 	mws := middlewaresFor(a, allowName, basicName, headersName, len(cidrs) > 0)
 
 	if len(cidrs) > 0 {
@@ -124,7 +123,7 @@ func (s *Syncer) writeApp(a models.Application, groups map[string]models.IPGroup
 	}
 
 	serviceHosts, redirectFrom, redirectTo := wwwPlan(a.Host, a.WWWRedirect)
-	for _, h := range parseCIDRs(a.ExtraHosts) {
+	for _, h := range parseCSV(a.ExtraHosts) {
 		h = strings.ToLower(strings.TrimSpace(h))
 		if h == "" {
 			continue
@@ -232,12 +231,8 @@ func middlewaresFor(a models.Application, allowName, basicName, headersName stri
 	case "authentik", "forward-auth", "sso":
 		mws = append(mws, "authentik-forward@file")
 	}
-	if strings.EqualFold(strings.TrimSpace(a.AntibotMode), "js") {
-		mws = appendUnique(mws, "gate-antibot@file")
-	}
-	if a.DNSBLEnabled {
-		mws = appendUnique(mws, "gate-dnsbl@file")
-	}
+	// Unified forwardAuth: deny/geo/antibot/dnsbl/rules (handler no-ops disabled features).
+	mws = appendUnique(mws, "gate-check@file")
 
 	mode := strings.ToLower(a.DefenseMode)
 	if mode == "" {
@@ -284,11 +279,6 @@ func middlewaresFor(a models.Application, allowName, basicName, headersName stri
 			}
 		}
 	}
-	if strings.TrimSpace(a.BlockedCountries) != "" {
-		mws = appendUnique(mws, "gate-geocheck@file")
-	}
-	// Cloudflare-like rules: always evaluate (handler fails open when none match)
-	mws = appendUnique(mws, "gate-rules@file")
 	if a.CustomErrors {
 		mws = append(mws, "gate-errors@file")
 	}
@@ -305,6 +295,11 @@ func appendUnique(items []string, item string) []string {
 	return append(items, item)
 }
 
+// parseCSV splits a comma-separated list (hosts, zones, etc.).
+func parseCSV(raw string) []string {
+	return parseCIDRs(raw)
+}
+
 func parseCIDRs(raw string) []string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -316,6 +311,16 @@ func parseCIDRs(raw string) []string {
 		p = strings.TrimSpace(p)
 		if p != "" {
 			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func collectDenyCIDRs(a models.Application, groups map[string]models.IPGroup) []string {
+	var out []string
+	if a.DenyGroupID != "" {
+		if g, ok := groups[a.DenyGroupID]; ok && strings.EqualFold(g.Kind, "deny") {
+			out = append(out, parseCIDRs(g.CIDRs)...)
 		}
 	}
 	return out
@@ -426,6 +431,10 @@ http:
           - X-authentik-email
           - X-authentik-name
           - X-authentik-uid
+    gate-check:
+      forwardAuth:
+        address: "http://gate-api:8080/internal/check"
+        trustForwardHeader: true
     gate-geocheck:
       forwardAuth:
         address: "http://gate-api:8080/internal/geo-check"

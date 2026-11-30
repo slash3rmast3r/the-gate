@@ -5,6 +5,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+if [[ -z "${CRS_VER:-}" && -f "$ROOT/crs-version.txt" ]]; then
+  CRS_VER="$(tr -d '[:space:]' < "$ROOT/crs-version.txt")"
+fi
 CRS_VER="${CRS_VER:-v4.14.0}"
 echo "Fetching OWASP CRS ${CRS_VER}..."
 

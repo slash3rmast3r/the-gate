@@ -39,6 +39,7 @@ type Config struct {
 	ErrorPagesDir         string
 	GeoIPDBPath           string
 	ACMEStoragePath       string // Traefik acme.json
+	AdminUsers            []string // GATE_ADMIN_USERS comma list; OIDC admin role
 }
 
 func FromEnv() Config {
@@ -58,6 +59,14 @@ func FromEnv() Config {
 		dbURL = u.String()
 	}
 	bouncer := mustEnv("BOUNCER_KEY_TRAEFIK")
+	lapiKey := strings.TrimSpace(os.Getenv("CROWDSEC_LAPI_KEY"))
+	if lapiKey == "" {
+		lapiKey = strings.TrimSpace(os.Getenv("BOUNCER_KEY_API"))
+	}
+	if lapiKey == "" {
+		lapiKey = bouncer
+	}
+	adminUser := getenv("GATE_ADMIN_USER", "admin")
 	authMode := strings.ToLower(getenv("GATE_AUTH_MODE", "local"))
 	if authMode != "local" && authMode != "oidc" && authMode != "both" {
 		authMode = "local"
@@ -69,13 +78,14 @@ func FromEnv() Config {
 	return Config{
 		Listen:                getenv("GATE_LISTEN", ":8080"),
 		DBURL:                 dbURL,
-		AdminUser:             getenv("GATE_ADMIN_USER", "admin"),
+		AdminUser:             adminUser,
+		AdminUsers:            parseAdminUsers(os.Getenv("GATE_ADMIN_USERS"), adminUser),
 		AdminPassword:         mustEnv("GATE_ADMIN_PASSWORD"),
 		SessionSecret:         mustEnv("GATE_SESSION_SECRET"),
 		TraefikDynamicDir:     getenv("GATE_TRAEFIK_DYNAMIC_DIR", "/traefik-dynamic"),
 		BouncerKey:            bouncer,
 		CrowdsecLAPI:          getenv("CROWDSEC_LAPI", "http://crowdsec:8080"),
-		CrowdsecLAPIKey:       getenv("CROWDSEC_LAPI_KEY", bouncer),
+		CrowdsecLAPIKey:       lapiKey,
 		AuthMode:              authMode,
 		OIDCIssuer:            getenv("GATE_OIDC_ISSUER", ""),
 		OIDCClientID:          getenv("GATE_OIDC_CLIENT_ID", ""),
@@ -104,9 +114,43 @@ func getenv(k, def string) string {
 func mustEnv(k string) string {
 	v := strings.TrimSpace(os.Getenv(k))
 	if v == "" || strings.HasPrefix(v, "CHANGE_ME") {
-		panic("missing or placeholder env: " + k)
+		fmt.Fprintf(os.Stderr, "missing or placeholder env: %s\n", k)
+		os.Exit(1)
 	}
 	return v
+}
+
+func parseAdminUsers(raw, defaultUser string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{defaultUser}
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == ';' || r == '\n'
+	})
+	out := make([]string, 0, len(parts))
+	seen := map[string]bool{}
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[strings.ToLower(p)] {
+			continue
+		}
+		seen[strings.ToLower(p)] = true
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return []string{defaultUser}
+	}
+	return out
+}
+
+func (c Config) IsAdmin(username string) bool {
+	for _, u := range c.AdminUsers {
+		if strings.EqualFold(u, username) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c Config) OIDCEnabled() bool {

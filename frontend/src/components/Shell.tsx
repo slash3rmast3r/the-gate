@@ -6,10 +6,12 @@ import { useI18n } from "../i18n/I18nProvider";
 
 export default function Shell({
   user,
+  role,
   onLogout,
   children,
 }: {
   user: string;
+  role?: string;
   onLogout: () => void;
   children: ReactNode;
 }) {
@@ -27,8 +29,9 @@ export default function Shell({
         </div>
         <nav className="nav">
           <NavLink to="/" end>
-            {t("shell.nav.applications")}
+            {t("shell.nav.dashboard")}
           </NavLink>
+          <NavLink to="/applications">{t("shell.nav.applications")}</NavLink>
           <NavLink to="/allow-deny">{t("shell.nav.allowDeny")}</NavLink>
           <NavLink to="/rules">{t("shell.nav.rules")}</NavLink>
           <NavLink to="/certificates">{t("shell.nav.certificates")}</NavLink>
@@ -39,6 +42,25 @@ export default function Shell({
         </nav>
         <div style={{ marginTop: "auto", fontSize: "0.85rem", opacity: 0.75 }}>
           {t("shell.signedInAs")} <b>{user}</b>
+          {role === "viewer" && (
+            <span
+              style={{
+                display: "inline-block",
+                marginTop: 6,
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+                padding: "4px 8px",
+                borderRadius: 999,
+                background: "rgba(255,255,255,0.15)",
+                color: "#fff",
+              }}
+              title={t("shell.viewerHint")}
+            >
+              {t("shell.viewer")}
+            </span>
+          )}
           <div style={{ marginTop: 10, display: "flex", gap: 6, alignItems: "center" }} aria-label={t("shell.language")}>
             <button className={`btn ${lang === "en" ? "accent" : ""}`} onClick={() => chooseLang("en")} type="button">
               EN

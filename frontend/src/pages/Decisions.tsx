@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useI18n } from "../i18n/I18nProvider";
+import { useCanWrite } from "../lib/session";
 
 export default function Decisions() {
   const { t } = useI18n();
+  const canWrite = useCanWrite();
   const [rows, setRows] = useState<any[]>([]);
   const [warning, setWarning] = useState("");
   const [error, setError] = useState("");
@@ -58,17 +60,19 @@ export default function Decisions() {
                   <td>{d.origin || d.Origin}</td>
                   <td className="mono">{d.until || d.Until || "—"}</td>
                   <td>
-                    <button
-                      className="btn"
-                      onClick={() =>
-                        api
-                          .deleteDecision(d.scope || d.Scope, d.value || d.Value)
-                          .then(load)
-                          .catch((e) => setError(e.message))
-                      }
-                    >
-                      {t("decisions.unblock")}
-                    </button>
+                    {canWrite && (
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          api
+                            .deleteDecision(d.scope || d.Scope, d.value || d.Value)
+                            .then(load)
+                            .catch((e) => setError(e.message))
+                        }
+                      >
+                        {t("decisions.unblock")}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

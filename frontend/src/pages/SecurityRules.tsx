@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, Application, SecurityRule } from "../lib/api";
 import { useI18n } from "../i18n/I18nProvider";
+import { useCanWrite } from "../lib/session";
 
 const blank: Partial<SecurityRule> = {
   name: "",
@@ -18,6 +19,7 @@ const blank: Partial<SecurityRule> = {
 
 export default function SecurityRules() {
   const { t } = useI18n();
+  const canWrite = useCanWrite();
   const [rules, setRules] = useState<SecurityRule[]>([]);
   const [apps, setApps] = useState<Application[]>([]);
   const [form, setForm] = useState<Partial<SecurityRule>>(blank);
@@ -68,6 +70,7 @@ export default function SecurityRules() {
       {error && <div className="error">{error}</div>}
       {ok && <div className="ok">{ok}</div>}
 
+      {canWrite && (
       <form className="panel form" onSubmit={submit} style={{ marginBottom: 18, maxWidth: 720 }}>
         <h3 style={{ margin: 0 }}>{editing ? t("rules.edit") : t("rules.new")}</h3>
         <label>
@@ -196,6 +199,7 @@ export default function SecurityRules() {
           )}
         </div>
       </form>
+      )}
 
       <div className="panel" style={{ overflowX: "auto" }}>
         {rules.length === 0 ? (
@@ -229,33 +233,35 @@ export default function SecurityRules() {
                   <td>{r.action}</td>
                   <td>{r.hit_count || 0}</td>
                   <td>
-                    <div className="row">
-                      <button
-                        className="btn"
-                        type="button"
-                        onClick={() => {
-                          setEditing(r.id);
-                          setForm({ ...r });
-                        }}
-                      >
-                        {t("common.edit")}
-                      </button>
-                      <button
-                        className="btn danger"
-                        type="button"
-                        onClick={async () => {
-                          if (!confirm(`${t("common.delete")} ${r.name}?`)) return;
-                          try {
-                            await api.deleteSecurityRule(r.id);
-                            await load();
-                          } catch (e: any) {
-                            setError(e.message);
-                          }
-                        }}
-                      >
-                        {t("common.delete")}
-                      </button>
-                    </div>
+                    {canWrite && (
+                      <div className="row">
+                        <button
+                          className="btn"
+                          type="button"
+                          onClick={() => {
+                            setEditing(r.id);
+                            setForm({ ...r });
+                          }}
+                        >
+                          {t("common.edit")}
+                        </button>
+                        <button
+                          className="btn danger"
+                          type="button"
+                          onClick={async () => {
+                            if (!confirm(`${t("common.delete")} ${r.name}?`)) return;
+                            try {
+                              await api.deleteSecurityRule(r.id);
+                              await load();
+                            } catch (e: any) {
+                              setError(e.message);
+                            }
+                          }}
+                        >
+                          {t("common.delete")}
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}

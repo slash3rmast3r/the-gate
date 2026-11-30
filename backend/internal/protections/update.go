@@ -13,11 +13,34 @@ import (
 	"time"
 )
 
+// defaultCRS is the fallback when crs-version.txt is missing (keep in sync via that file).
 const defaultCRS = "v4.14.0"
+
+func DefaultCRSVersion() string {
+	candidates := []string{
+		filepath.Join("..", "crs-version.txt"),
+		"/crs-version.txt",
+		"crs-version.txt",
+	}
+	if dir := os.Getenv("GATE_CORAZA_DIR"); dir != "" {
+		candidates = append([]string{filepath.Join(filepath.Dir(dir), "crs-version.txt")}, candidates...)
+	}
+	for _, p := range candidates {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		v := strings.TrimSpace(string(b))
+		if strings.HasPrefix(v, "v") {
+			return v
+		}
+	}
+	return defaultCRS
+}
 
 func UpdateCRS(corazaDir, version string) (string, error) {
 	if version == "" {
-		version = defaultCRS
+		version = DefaultCRSVersion()
 	}
 	if err := os.MkdirAll(corazaDir, 0o755); err != nil {
 		return "", err

@@ -12,6 +12,7 @@ accessLog:
   format: json
   bufferingSize: 100
   # Full access log (UI filters per application host). Errors also appear here as 4xx/5xx.
+  # Traefik v3 does not rotate access.log in-place; use host logrotate or capped volumes on ./logs/traefik.
 
 entryPoints:
   web:

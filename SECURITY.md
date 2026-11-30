@@ -20,8 +20,12 @@ Include: affected version/commit, reproduction steps, impact, and (if possible) 
 3. Prefer VPN / allowlists for the admin UI in production.
 4. Keep protection feeds current (OWASP CRS + CrowdSec Hub) via Settings or `GATE_AUTO_UPDATE_*`.
 5. Mount `docker.sock` (`docker-compose.hub-update.yml`) only on hosts you fully trust.
-6. Rotate `BOUNCER_KEY_TRAEFIK`, `GATE_SESSION_SECRET`, and DB/admin passwords if leaked.
+6. Rotate `BOUNCER_KEY_TRAEFIK` (and optional `BOUNCER_KEY_API` / `CROWDSEC_LAPI_KEY`), `GATE_SESSION_SECRET`, and DB/admin passwords if leaked. Prefer a dedicated LAPI key for `gate-api` instead of reusing the Traefik bouncer key.
 7. Runtime Traefik files under `traefik/dynamic/app-*.yml` and rendered `middlewares.yml` may contain secrets — they are gitignored; do not publish them.
+8. Admin session cookies use `Secure` + `SameSite=Strict`. CSRF for state-changing API calls relies on that cookie policy (no separate CSRF token).
+9. Login lockouts persist in Postgres (`login_lockouts`); in-memory counters still reset on restart but active locks survive.
+10. Deny IP groups are enforced in the unified Traefik `forwardAuth` (`/internal/check`), not via a Traefik native deny-list.
+11. Configure Traefik/access log rotation on the host; retention prunes rotated files but does not truncate live `access.log` / `traefik.log`.
 
 ## Third-party components
 

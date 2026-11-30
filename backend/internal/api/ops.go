@@ -4,8 +4,10 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/overthecloud/the-gate/internal/backup"
@@ -58,6 +60,16 @@ func (s *Server) testNotification(c *gin.Context) {
 
 func (s *Server) traffic(c *gin.Context) {
 	minutes, _ := strconv.Atoi(c.DefaultQuery("minutes", "60"))
+	cacheKey := strconv.Itoa(minutes)
+	s.trafficMu.Lock()
+	if s.trafficCache.key == cacheKey && time.Since(s.trafficCache.at) < 20*time.Second && len(s.trafficCache.raw) > 0 {
+		raw := s.trafficCache.raw
+		s.trafficMu.Unlock()
+		c.Data(http.StatusOK, "application/json", raw)
+		return
+	}
+	s.trafficMu.Unlock()
+
 	entries, err := s.logs.AccessEntries(20000)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -68,5 +80,14 @@ func (s *Server) traffic(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, traffic.Analyze(apps, entries, geoip.New(s.cfg.GeoIPDBPath), minutes))
+	payload := traffic.Analyze(apps, entries, geoip.New(s.cfg.GeoIPDBPath), minutes)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	s.trafficMu.Lock()
+	s.trafficCache = trafficCacheEntry{key: cacheKey, at: time.Now(), raw: raw}
+	s.trafficMu.Unlock()
+	c.Data(http.StatusOK, "application/json", raw)
 }

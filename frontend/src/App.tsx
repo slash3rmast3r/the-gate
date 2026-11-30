@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import { api } from "./lib/api";
 import Login from "./pages/Login";
 import Shell from "./components/Shell";
+import Dashboard from "./pages/Dashboard";
 import Applications from "./pages/Applications";
+import { SessionProvider, SessionUser } from "./lib/session";
 import AppLogs from "./pages/AppLogs";
 import Decisions from "./pages/Decisions";
 import AllowDeny from "./pages/AllowDeny";
@@ -16,14 +18,14 @@ import { useI18n } from "./i18n/I18nProvider";
 
 export default function App() {
   const { t } = useI18n();
-  const [user, setUser] = useState<string | null>(null);
+  const [session, setSession] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     api
       .me()
-      .then((m) => setUser(m.username))
-      .catch(() => setUser(null))
+      .then((m) => setSession({ username: m.username, role: m.role }))
+      .catch(() => setSession(null))
       .finally(() => setLoading(false));
   }, []);
 
@@ -31,25 +33,28 @@ export default function App() {
     return <div className="login-page">{t("common.loading")} The Gate...</div>;
   }
 
-  if (!user) {
+  if (!session) {
     return (
       <Login
-        onSuccess={(u) => setUser(u)}
+        onSuccess={(u) => setSession({ username: u })}
       />
     );
   }
 
   return (
-    <Shell
-      user={user}
-      onLogout={async () => {
-        await api.logout();
-        setUser(null);
-      }}
-    >
-      <Routes>
-        <Route path="/" element={<Applications />} />
-        <Route path="/apps/:id/logs" element={<AppLogs />} />
+    <SessionProvider user={session}>
+      <Shell
+        user={session.username}
+        role={session.role}
+        onLogout={async () => {
+          await api.logout();
+          setSession(null);
+        }}
+      >
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/applications" element={<Applications />} />
+          <Route path="/apps/:id/logs" element={<AppLogs />} />
         <Route path="/allow-deny" element={<AllowDeny />} />
         <Route path="/rules" element={<SecurityRules />} />
         <Route path="/certificates" element={<Certificates />} />
@@ -57,8 +62,9 @@ export default function App() {
         <Route path="/decisions" element={<Decisions />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="/settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Shell>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Shell>
+    </SessionProvider>
   );
 }

@@ -34,12 +34,36 @@ type oidcDiscovery struct {
 }
 
 func NewOIDC(cfg config.Config) *OIDC {
-	return &OIDC{cfg: cfg, states: map[string]time.Time{}}
+	o := &OIDC{cfg: cfg, states: map[string]time.Time{}}
+	o.StartStateGC()
+	return o
 }
 
 func (o *OIDC) Enabled() bool { return o.cfg.OIDCEnabled() }
 
+func (o *OIDC) StartStateGC() {
+	go func() {
+		t := time.NewTicker(5 * time.Minute)
+		defer t.Stop()
+		for range t.C {
+			o.purgeExpiredStates()
+		}
+	}()
+}
+
+func (o *OIDC) purgeExpiredStates() {
+	now := time.Now()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for k, exp := range o.states {
+		if now.After(exp) {
+			delete(o.states, k)
+		}
+	}
+}
+
 func (o *OIDC) Discover(ctx context.Context) error {
+	o.purgeExpiredStates()
 	issuer := strings.TrimRight(o.cfg.OIDCIssuer, "/")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, issuer+"/.well-known/openid-configuration", nil)
 	if err != nil {
@@ -67,10 +91,13 @@ func (o *OIDC) Discover(ctx context.Context) error {
 
 func (o *OIDC) LoginURL() (string, error) {
 	if o.authURL == "" {
-		if err := o.Discover(context.Background()); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := o.Discover(ctx); err != nil {
 			return "", err
 		}
 	}
+	o.purgeExpiredStates()
 	state := randomState()
 	o.mu.Lock()
 	o.states[state] = time.Now().Add(10 * time.Minute)
@@ -86,6 +113,7 @@ func (o *OIDC) LoginURL() (string, error) {
 }
 
 func (o *OIDC) ConsumeState(state string) bool {
+	o.purgeExpiredStates()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	exp, ok := o.states[state]

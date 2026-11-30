@@ -41,6 +41,9 @@ type Summary struct {
 	Applications  []AppTraffic    `json:"applications"`
 	Clients       []ClientTraffic `json:"clients"`
 	Countries     map[string]int  `json:"countries"`
+	Series        []int           `json:"series"`  // request counts per bucket for sparklines
+	Buckets       []int           `json:"buckets"` // alias of Series
+	Hourly        []int           `json:"hourly"`  // alias when window >= 60m
 }
 
 type Resolver interface {
@@ -70,6 +73,18 @@ func Analyze(apps []models.Application, entries []applogs.Entry, r Resolver, min
 	appCountries := map[string]map[string]int{}
 	clients := map[string]*ClientTraffic{}
 	seenByApp := map[string]map[string]bool{}
+	bucketCount := 24
+	if minutes < 24 {
+		bucketCount = minutes
+		if bucketCount < 6 {
+			bucketCount = 6
+		}
+	}
+	buckets := make([]int, bucketCount)
+	bucketDur := time.Duration(minutes) * time.Minute / time.Duration(bucketCount)
+	if bucketDur < time.Minute {
+		bucketDur = time.Minute
+	}
 
 	for _, e := range entries {
 		if !withinWindow(e.Time, cutoff) {
@@ -93,6 +108,9 @@ func Analyze(apps []models.Application, entries []applogs.Entry, r Resolver, min
 
 		out.Requests++
 		appStats[key].Requests++
+		if idx := bucketIndex(e.Time, cutoff, bucketDur, bucketCount); idx >= 0 {
+			buckets[idx]++
+		}
 		if isErr {
 			out.Errors++
 			appStats[key].Errors++
@@ -131,7 +149,38 @@ func Analyze(apps []models.Application, entries []applogs.Entry, r Resolver, min
 	if len(out.Clients) > 50 {
 		out.Clients = out.Clients[:50]
 	}
+	out.Series = buckets
+	out.Buckets = buckets
+	if minutes >= 60 {
+		out.Hourly = buckets
+	}
 	return out
+}
+
+func bucketIndex(raw string, cutoff time.Time, dur time.Duration, n int) int {
+	if dur <= 0 || n < 1 {
+		return -1
+	}
+	layouts := []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05Z", "2006-01-02 15:04:05"}
+	var ts time.Time
+	ok := false
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, raw); err == nil {
+			ts, ok = t, true
+			break
+		}
+	}
+	if !ok {
+		return n - 1
+	}
+	idx := int(ts.Sub(cutoff) / dur)
+	if idx < 0 {
+		return 0
+	}
+	if idx >= n {
+		return n - 1
+	}
+	return idx
 }
 
 func FormatMinutes(minutes int) string {

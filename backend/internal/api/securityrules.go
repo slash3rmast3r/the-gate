@@ -5,6 +5,7 @@ package api
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -133,6 +134,11 @@ func validateSecurityRule(r *models.SecurityRule) error {
 	r.Operator = op
 	if strings.TrimSpace(r.Value) == "" {
 		return errMsg("value required")
+	}
+	if op == "regex" {
+		if _, err := regexp.Compile("(?i)" + r.Value); err != nil {
+			return errMsg("invalid regex: " + err.Error())
+		}
 	}
 	action := strings.ToLower(strings.TrimSpace(r.Action))
 	switch action {

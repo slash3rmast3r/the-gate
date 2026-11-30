@@ -47,6 +47,11 @@ http:
           - X-authentik-name
           - X-authentik-uid
 
+    gate-check:
+      forwardAuth:
+        address: "http://gate-api:8080/internal/check"
+        trustForwardHeader: true
+
     gate-geocheck:
       forwardAuth:
         address: "http://gate-api:8080/internal/geo-check"

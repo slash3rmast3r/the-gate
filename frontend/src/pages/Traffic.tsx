@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, TrafficSummary } from "../lib/api";
 import { useI18n } from "../i18n/I18nProvider";
+import Sparkline from "../components/Sparkline";
 
 export default function Traffic() {
   const { t } = useI18n();
@@ -23,6 +24,15 @@ export default function Traffic() {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const series =
+    data?.series?.length
+      ? data.series
+      : data?.buckets?.length
+        ? data.buckets
+        : data?.hourly?.length
+          ? data.hourly
+          : undefined;
 
   return (
     <>
@@ -50,7 +60,15 @@ export default function Traffic() {
       </div>
       {error && <div className="error">{error}</div>}
       <div className="stats">
-        <div className="stat"><em>{t("traffic.requests")}</em><strong>{data?.requests ?? "..."}</strong></div>
+        <div className="stat">
+          <em>{t("traffic.requests")}</em>
+          <strong>{data?.requests ?? "..."}</strong>
+          {series && series.length > 1 && (
+            <div style={{ marginTop: 10 }}>
+              <Sparkline values={series} width={220} height={36} aria-label={t("traffic.requestsOverTime")} />
+            </div>
+          )}
+        </div>
         <div className="stat"><em>{t("traffic.blocked")}</em><strong>{data?.blocked ?? "..."}</strong></div>
         <div className="stat"><em>{t("traffic.errors5xx")}</em><strong>{data?.errors ?? "..."}</strong></div>
       </div>

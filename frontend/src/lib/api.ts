@@ -102,11 +102,21 @@ export type ErrorTheme = {
   preview: string;
 };
 
+export type AuditQuery = {
+  limit?: number;
+  offset?: number;
+  actor?: string;
+  action?: string;
+};
+
 export type TrafficSummary = {
   window_minutes: number;
   requests: number;
   errors: number;
   blocked: number;
+  series?: number[];
+  buckets?: number[];
+  hourly?: number[];
   applications: Array<{
     application_id: string;
     name: string;
@@ -145,7 +155,7 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
   logout: () => req("/api/logout", { method: "POST" }),
-  me: () => req<{ username: string }>("/api/me"),
+  me: () => req<{ username: string; role?: string }>("/api/me"),
   dashboard: () =>
     req<{
       applications_total: number;
@@ -184,7 +194,15 @@ export const api = {
     req<{ ok: boolean }>(`/api/decisions?scope=${encodeURIComponent(scope || "")}&value=${encodeURIComponent(value)}`, {
       method: "DELETE",
     }),
-  audit: () => req<any[]>("/api/audit"),
+  audit: (opts?: AuditQuery) => {
+    const p = new URLSearchParams();
+    if (opts?.limit != null) p.set("limit", String(opts.limit));
+    if (opts?.offset != null) p.set("offset", String(opts.offset));
+    if (opts?.actor) p.set("actor", opts.actor);
+    if (opts?.action) p.set("action", opts.action);
+    const qs = p.toString();
+    return req<any[]>(`/api/audit${qs ? `?${qs}` : ""}`);
+  },
   sync: () => req<{ ok: boolean; message?: string; written?: number }>("/api/sync", { method: "POST" }),
   exportApps: () => req<Application[]>("/api/export"),
   backup: async () => {

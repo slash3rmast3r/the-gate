@@ -54,17 +54,9 @@
     },
     {
       "customType": "regex",
-      "description": "Default OWASP CRS pin in Go",
-      "fileMatch": ["^backend/internal/protections/update\\.go$"],
-      "matchStrings": ["defaultCRS = \"(?<currentValue>v[0-9.]+)\""],
-      "depNameTemplate": "coreruleset/coreruleset",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "CRS pin in fetch-crs.sh",
-      "fileMatch": ["^scripts/fetch-crs\\.sh$"],
-      "matchStrings": ["CRS_VER=\"?(?<currentValue>v[0-9.]+)\"?"],
+      "description": "OWASP CRS pin (single source)",
+      "fileMatch": ["^crs-version\\.txt$"],
+      "matchStrings": ["(?<currentValue>v[0-9.]+)"],
       "depNameTemplate": "coreruleset/coreruleset",
       "datasourceTemplate": "github-releases"
     }

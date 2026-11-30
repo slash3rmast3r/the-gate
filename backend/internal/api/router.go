@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-contrib/sessions"
@@ -15,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/overthecloud/the-gate/internal/applogs"
+	"github.com/overthecloud/the-gate/internal/appcache"
 	"github.com/overthecloud/the-gate/internal/authz"
 	"github.com/overthecloud/the-gate/internal/config"
 	"github.com/overthecloud/the-gate/internal/crowdsec"
@@ -36,6 +38,16 @@ type Server struct {
 	bf     *authz.BruteForce
 	oidc   *authz.OIDC
 	logs   *applogs.Reader
+	cache  *appcache.Cache
+
+	trafficMu    sync.Mutex
+	trafficCache trafficCacheEntry
+}
+
+type trafficCacheEntry struct {
+	key string
+	at  time.Time
+	raw []byte
 }
 
 func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.Engine {
@@ -45,10 +57,12 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 		db:     db,
 		syncer: syncer,
 		cs:     crowdsec.New(cfg.CrowdsecLAPI, cfg.CrowdsecLAPIKey),
-		bf:     authz.NewBruteForce(5, 15*time.Minute, 15*time.Minute),
+		bf:     authz.NewBruteForce(db, 5, 15*time.Minute, 15*time.Minute),
 		oidc:   authz.NewOIDC(cfg),
 		logs:   applogs.New(cfg.LogDir),
+		cache:  appcache.New(),
 	}
+	_ = s.cache.Refresh(db)
 	r := gin.New()
 	r.Use(gin.Recovery(), gin.Logger())
 
@@ -58,7 +72,7 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 		MaxAge:   86400 * 7,
 		HttpOnly: true,
 		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 	})
 	r.Use(sessions.Sessions("gate_session", storeCookie))
 
@@ -66,7 +80,7 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 	r.GET("/api/version", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"name":      "The Gate",
-			"version":   "0.4.0",
+			"version":   Version,
 			"author":    "Carlo Savino",
 			"company":   "Over The Cloud",
 			"website":   "https://overthecloud.it",
@@ -76,6 +90,8 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 	})
 	r.GET("/api/auth/options", s.authOptions)
 	// Internal Traefik forwardAuth (docker network only; gate-api is not published)
+	r.GET("/internal/check", s.edgeCheck)
+	r.HEAD("/internal/check", s.edgeCheck)
 	r.GET("/internal/geo-check", s.geoCheck)
 	r.HEAD("/internal/geo-check", s.geoCheck)
 	r.GET("/internal/rules-check", s.rulesCheck)
@@ -95,45 +111,46 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 	api.Use(s.authRequired)
 	{
 		api.GET("/applications", s.listApps)
-		api.POST("/applications", s.createApp)
-		api.POST("/applications/bulk", s.bulkUpdateApps)
 		api.GET("/applications/:id", s.getApp)
-		api.PUT("/applications/:id", s.updateApp)
-		api.DELETE("/applications/:id", s.deleteApp)
-		api.POST("/applications/:id/toggle", s.toggleApp)
-		api.POST("/applications/:id/defense", s.setDefenseMode)
 		api.GET("/applications/:id/logs", s.appLogs)
-
 		api.GET("/decisions", s.listDecisions)
-		api.DELETE("/decisions", s.deleteDecision)
 		api.GET("/audit", s.listAudit)
 		api.GET("/dashboard", s.dashboard)
-		api.POST("/sync", s.forceSync)
 		api.GET("/export", s.exportApps)
-		api.POST("/import", s.importApps)
 		api.GET("/settings", s.getSettings)
-		api.PUT("/settings", s.putSettings)
-		api.POST("/backup", s.backup)
 		api.GET("/ip-groups", s.listIPGroups)
-		api.POST("/ip-groups", s.createIPGroup)
-		api.PUT("/ip-groups/:id", s.updateIPGroup)
-		api.DELETE("/ip-groups/:id", s.deleteIPGroup)
 		api.GET("/security-rules", s.listSecurityRules)
-		api.POST("/security-rules", s.createSecurityRule)
-		api.PUT("/security-rules/:id", s.updateSecurityRule)
-		api.DELETE("/security-rules/:id", s.deleteSecurityRule)
 		api.GET("/certificates", s.listCertificates)
-		api.POST("/certificates/renew", s.renewCertificate)
 		api.GET("/traffic", s.traffic)
-		api.POST("/notifications/test", s.testNotification)
 		api.GET("/errorpages", s.listErrorPages)
-		api.POST("/errorpages/theme", s.applyErrorTheme)
 		api.GET("/errorpages/:code", s.getErrorPage)
-		api.PUT("/errorpages/:code", s.putErrorPage)
-
-		api.POST("/protections/update-crs", s.updateCRS)
-		api.POST("/protections/update-crowdsec", s.updateCrowdSec)
 		api.GET("/protections/status", s.protectionsStatus)
+
+		writes := api.Group("")
+		writes.Use(s.requireAdmin)
+		writes.POST("/applications", s.createApp)
+		writes.POST("/applications/bulk", s.bulkUpdateApps)
+		writes.PUT("/applications/:id", s.updateApp)
+		writes.DELETE("/applications/:id", s.deleteApp)
+		writes.POST("/applications/:id/toggle", s.toggleApp)
+		writes.POST("/applications/:id/defense", s.setDefenseMode)
+		writes.DELETE("/decisions", s.deleteDecision)
+		writes.POST("/sync", s.forceSync)
+		writes.POST("/import", s.importApps)
+		writes.PUT("/settings", s.putSettings)
+		writes.POST("/backup", s.backup)
+		writes.POST("/ip-groups", s.createIPGroup)
+		writes.PUT("/ip-groups/:id", s.updateIPGroup)
+		writes.DELETE("/ip-groups/:id", s.deleteIPGroup)
+		writes.POST("/security-rules", s.createSecurityRule)
+		writes.PUT("/security-rules/:id", s.updateSecurityRule)
+		writes.DELETE("/security-rules/:id", s.deleteSecurityRule)
+		writes.POST("/certificates/renew", s.renewCertificate)
+		writes.POST("/notifications/test", s.testNotification)
+		writes.POST("/errorpages/theme", s.applyErrorTheme)
+		writes.PUT("/errorpages/:code", s.putErrorPage)
+		writes.POST("/protections/update-crs", s.updateCRS)
+		writes.POST("/protections/update-crowdsec", s.updateCrowdSec)
 	}
 
 	go s.autoUpdateLoop()
@@ -145,7 +162,7 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 func (s *Server) autoUpdateLoop() {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
-	last := time.Now()
+	last := time.Time{}
 	for range t.C {
 		ops := settings.LoadOps(s.db)
 		if !ops.AutoUpdateEnabled {
@@ -210,8 +227,29 @@ func (s *Server) authRequired(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "login required"})
 		return
 	}
-	c.Set("user", u.(string))
+	user := u.(string)
+	c.Set("user", user)
+	if role := sess.Get("role"); role != nil {
+		if rs, ok := role.(string); ok && rs != "" {
+			c.Set("role", rs)
+		}
+	}
+	if c.GetString("role") == "" && s.cfg.IsAdmin(user) {
+		c.Set("role", "admin")
+	}
 	c.Next()
+}
+
+func (s *Server) requireAdmin(c *gin.Context) {
+	role := c.GetString("role")
+	if role == "" && s.cfg.IsAdmin(c.GetString("user")) {
+		role = "admin"
+	}
+	if role == "admin" {
+		c.Next()
+		return
+	}
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "admin role required"})
 }
 
 func clientKey(c *gin.Context) string {
@@ -248,9 +286,10 @@ func (s *Server) login(c *gin.Context) {
 	s.bf.Success(key)
 	sess := sessions.Default(c)
 	sess.Set("user", u.Username)
+	sess.Set("role", "admin")
 	_ = sess.Save()
 	store.AddAudit(s.db, u.Username, "login", "session", "local")
-	c.JSON(http.StatusOK, gin.H{"username": u.Username})
+	c.JSON(http.StatusOK, gin.H{"username": u.Username, "role": "admin"})
 }
 
 func (s *Server) logout(c *gin.Context) {
@@ -261,7 +300,11 @@ func (s *Server) logout(c *gin.Context) {
 }
 
 func (s *Server) me(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"username": c.GetString("user")})
+	role := c.GetString("role")
+	if role == "" {
+		role = "viewer"
+	}
+	c.JSON(http.StatusOK, gin.H{"username": c.GetString("user"), "role": role})
 }
 
 func (s *Server) oidcLogin(c *gin.Context) {
@@ -295,8 +338,13 @@ func (s *Server) oidcCallback(c *gin.Context) {
 	}
 	sess := sessions.Default(c)
 	sess.Set("user", user)
+	role := "viewer"
+	if s.cfg.IsAdmin(user) {
+		role = "admin"
+	}
+	sess.Set("role", role)
 	_ = sess.Save()
-	store.AddAudit(s.db, user, "login", "session", "oidc")
+	store.AddAudit(s.db, user, "login", "session", "oidc:"+role)
 	c.Redirect(http.StatusFound, "/")
 }
 
@@ -309,7 +357,10 @@ func (s *Server) resync() error {
 		return err
 	}
 	groups, _ := store.ListIPGroups(s.db)
-	return s.syncer.SyncApplications(apps, groups)
+	if err := s.syncer.SyncApplications(apps, groups); err != nil {
+		return err
+	}
+	return s.cache.Refresh(s.db)
 }
 
 func (s *Server) mustResync(c *gin.Context) bool {
@@ -494,7 +545,8 @@ func (s *Server) toggleApp(c *gin.Context) {
 }
 
 func (s *Server) listDecisions(c *gin.Context) {
-	d, err := s.cs.Decisions()
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "0"))
+	d, err := s.cs.Decisions(limit)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"decisions": []any{}, "warning": err.Error()})
 		return
@@ -503,7 +555,11 @@ func (s *Server) listDecisions(c *gin.Context) {
 }
 
 func (s *Server) listAudit(c *gin.Context) {
-	rows, err := store.ListAudit(s.db, 100)
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	actor := c.Query("actor")
+	action := c.Query("action")
+	rows, err := store.ListAudit(s.db, limit, offset, actor, action)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -519,13 +575,13 @@ func (s *Server) dashboard(c *gin.Context) {
 			enabled++
 		}
 	}
-	dec, _ := s.cs.Decisions()
+	dec, _ := s.cs.Decisions(0)
 	c.JSON(http.StatusOK, gin.H{
 		"applications_total":   len(apps),
 		"applications_enabled": enabled,
 		"active_decisions":     len(dec),
 		"product":              "The Gate",
-		"version":              "0.4.0",
+		"version":              Version,
 		"author":               "Carlo Savino",
 		"company":              "Over The Cloud",
 		"website":              "https://overthecloud.it",
@@ -564,53 +620,53 @@ func (s *Server) exportApps(c *gin.Context) {
 	c.JSON(http.StatusOK, redactList(apps))
 }
 
+type importAppPayload struct {
+	models.Application
+	HTTPFlood  *bool `json:"http_flood"`
+	BotProtect *bool `json:"bot_protect"`
+	Attacks    *bool `json:"attacks"`
+}
+
 func (s *Server) importApps(c *gin.Context) {
-	var apps []models.Application
+	var apps []importAppPayload
 	if err := c.BindJSON(&apps); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "expected JSON array of applications"})
 		return
 	}
 	created := 0
+	var skipped []gin.H
 	for _, src := range apps {
 		if src.Name == "" || src.Host == "" || src.UpstreamURL == "" {
+			reason := "missing name, host, or upstream_url"
+			if src.Name != "" || src.Host != "" {
+				reason = "missing required fields"
+			}
+			skipped = append(skipped, gin.H{"name": src.Name, "host": src.Host, "reason": reason})
 			continue
 		}
-		a := models.Application{
-			ID:             uuid.Nil,
-			Name:           src.Name,
-			Host:           src.Host,
-			UpstreamURL:    src.UpstreamURL,
-			Enabled:        src.Enabled,
-			WAFMode:        src.WAFMode,
-			RateLimit:      src.RateLimit,
-			TLSEnabled:     src.TLSEnabled,
-			PathPrefix:     src.PathPrefix,
-			AllowCIDRs:     src.AllowCIDRs,
-			AuthMode:       src.AuthMode,
-			BasicAuthUser:  src.BasicAuthUser,
-			BasicAuthPass:  src.BasicAuthPass,
-			BasicAuthRealm: src.BasicAuthRealm,
-			CustomErrors:   src.CustomErrors,
-			Notes:          src.Notes,
-			DefenseMode:    src.DefenseMode,
-			HTTPFlood:      src.HTTPFlood,
-			BotProtect:     src.BotProtect,
-			Attacks:        src.Attacks,
-			AllowGroupID:   src.AllowGroupID,
-			DenyGroupID:      src.DenyGroupID,
-			BlockedCountries: src.BlockedCountries,
-			ExtraHosts:       src.ExtraHosts,
-			AntibotMode:      src.AntibotMode,
-			DNSBLEnabled:     src.DNSBLEnabled,
-			WWWRedirect:      src.WWWRedirect,
-			RequestHeaders:   src.RequestHeaders,
-			ResponseHeaders:  src.ResponseHeaders,
-			WebsocketSticky:  src.WebsocketSticky,
+		a := src.Application
+		a.ID = uuid.Nil
+		if src.HTTPFlood != nil {
+			a.HTTPFlood = *src.HTTPFlood
+		}
+		if src.BotProtect != nil {
+			a.BotProtect = *src.BotProtect
+		}
+		if src.Attacks != nil {
+			a.Attacks = *src.Attacks
 		}
 		if a.BasicAuthPass == "********" {
 			a.BasicAuthPass = ""
 		}
-		if err := store.CreateApplication(s.db, &a); err != nil {
+		explicitDefense := src.HTTPFlood != nil || src.BotProtect != nil || src.Attacks != nil
+		var err error
+		if explicitDefense {
+			err = store.CreateApplicationImport(s.db, &a)
+		} else {
+			err = store.CreateApplication(s.db, &a)
+		}
+		if err != nil {
+			skipped = append(skipped, gin.H{"name": src.Name, "host": src.Host, "reason": err.Error()})
 			continue
 		}
 		created++
@@ -619,7 +675,7 @@ func (s *Server) importApps(c *gin.Context) {
 		return
 	}
 	store.AddAudit(s.db, c.GetString("user"), "import", "applications", fmt.Sprintf("%d", created))
-	c.JSON(http.StatusOK, gin.H{"imported": created})
+	c.JSON(http.StatusOK, gin.H{"imported": created, "skipped": skipped})
 }
 
 func (s *Server) updateCRS(c *gin.Context) {

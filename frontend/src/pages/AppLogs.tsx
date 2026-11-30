@@ -59,7 +59,7 @@ export default function AppLogs() {
           </p>
         </div>
         <div className="row">
-          <Link className="btn" to="/">
+          <Link className="btn" to="/applications">
             {"<-"} {t("appLogs.backToApplications")}
           </Link>
           <button className="btn" onClick={() => load()} disabled={loading}>

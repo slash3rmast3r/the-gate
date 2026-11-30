@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Application, IPGroup } from "../lib/api";
 import { useI18n } from "../i18n/I18nProvider";
+import { useCanWrite } from "../lib/session";
 import CountryPicker from "../components/CountryPicker";
 
 const empty: Partial<Application> = {
@@ -38,6 +39,7 @@ const empty: Partial<Application> = {
 
 export default function Applications() {
   const { t } = useI18n();
+  const canWrite = useCanWrite();
   const [apps, setApps] = useState<Application[]>([]);
   const [groups, setGroups] = useState<IPGroup[]>([]);
   const [stats, setStats] = useState({ applications_total: 0, applications_enabled: 0, active_decisions: 0 });
@@ -190,6 +192,7 @@ export default function Applications() {
         </div>
         {!showForm && (
           <div className="row">
+            {canWrite && (
             <button
               className="btn"
               disabled={syncing}
@@ -210,9 +213,12 @@ export default function Applications() {
             >
               {syncing ? t("applications.syncing") : t("applications.syncTraefik")}
             </button>
+            )}
+            {canWrite && (
             <button className="btn primary" onClick={startCreate}>
               {t("applications.add")}
             </button>
+            )}
           </div>
         )}
       </div>
@@ -310,6 +316,7 @@ export default function Applications() {
                 <option key={g.id} value={g.id}>{g.name}</option>
               ))}
             </select>
+            <p style={{ margin: "6px 0 0", color: "var(--muted)", fontSize: "0.85rem" }}>{t("applications.denyGroupHint")}</p>
           </label>
           <div>
             <strong style={{ display: "block", marginBottom: 8 }}>{t("applications.blockedCountries")}</strong>
@@ -463,7 +470,7 @@ export default function Applications() {
             {t("applications.enabled")}
           </label>
           <div className="row">
-            <button className="btn primary" type="submit">
+            <button className="btn primary" type="submit" disabled={!canWrite}>
               {t("common.save")}
             </button>
             <button className="btn" type="button" onClick={closeForm}>
@@ -473,7 +480,7 @@ export default function Applications() {
         </form>
       )}
 
-      {!showForm && apps.length > 0 && (
+      {canWrite && !showForm && apps.length > 0 && (
         <div className="panel bulk-bar" style={{ marginBottom: 16, maxWidth: "none" }}>
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
             <strong>{t("applications.bulkTitle")}</strong>
@@ -686,40 +693,48 @@ export default function Applications() {
                 {a.blocked_countries && <span className="badge">GEO {a.blocked_countries}</span>}
               </div>
               {a.notes && <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.9rem" }}>{a.notes}</p>}
+              {canWrite && (
+                <div className="row">
+                  {(["normal", "audit", "under_attack"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      className={`btn ${a.defense_mode === mode ? "accent" : ""}`}
+                      onClick={() => api.setDefenseMode(a.id, mode).then(load).catch((e) => setError(e.message))}
+                    >
+                      {mode === "under_attack" ? t("applications.defense.underAttack") : t(`applications.defense.${mode}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="row">
-                {(["normal", "audit", "under_attack"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    className={`btn ${a.defense_mode === mode ? "accent" : ""}`}
-                    onClick={() => api.setDefenseMode(a.id, mode).then(load).catch((e) => setError(e.message))}
-                  >
-                    {mode === "under_attack" ? t("applications.defense.underAttack") : t(`applications.defense.${mode}`)}
+                {canWrite && (
+                  <button className="btn" onClick={() => startEdit(a)}>
+                    {t("applications.configure")}
                   </button>
-                ))}
-              </div>
-              <div className="row">
-                <button className="btn" onClick={() => startEdit(a)}>
-                  {t("applications.configure")}
-                </button>
+                )}
                 <Link className="btn" to={`/apps/${a.id}/logs`}>
                   {t("applications.logs")}
                 </Link>
-                <button
-                  className="btn"
-                  onClick={() => api.toggleApp(a.id).then(load).catch((e) => setError(e.message))}
-                >
-                  {a.enabled ? t("applications.disable") : t("applications.enable")}
-                </button>
-                <button
-                  className="btn danger"
-                  onClick={() => {
-                    if (confirm(`${t("applications.deleteConfirm")} ${a.name}?`)) {
-                      api.deleteApp(a.id).then(load).catch((e) => setError(e.message));
-                    }
-                  }}
-                >
-                  {t("common.delete")}
-                </button>
+                {canWrite && (
+                  <>
+                    <button
+                      className="btn"
+                      onClick={() => api.toggleApp(a.id).then(load).catch((e) => setError(e.message))}
+                    >
+                      {a.enabled ? t("applications.disable") : t("applications.enable")}
+                    </button>
+                    <button
+                      className="btn danger"
+                      onClick={() => {
+                        if (confirm(`${t("applications.deleteConfirm")} ${a.name}?`)) {
+                          api.deleteApp(a.id).then(load).catch((e) => setError(e.message));
+                        }
+                      }}
+                    >
+                      {t("common.delete")}
+                    </button>
+                  </>
+                )}
               </div>
             </article>
           ))}
