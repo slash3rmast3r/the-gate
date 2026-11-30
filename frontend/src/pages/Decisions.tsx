@@ -9,6 +9,7 @@ export default function Decisions() {
   const [rows, setRows] = useState<any[]>([]);
   const [warning, setWarning] = useState("");
   const [error, setError] = useState("");
+  const [busyAll, setBusyAll] = useState(false);
 
   function load() {
     api
@@ -24,6 +25,20 @@ export default function Decisions() {
     load();
   }, []);
 
+  async function unblockAll() {
+    if (!window.confirm(t("decisions.unblockAllConfirm"))) return;
+    setBusyAll(true);
+    setError("");
+    try {
+      await api.deleteDecision({ all: true });
+      load();
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusyAll(false);
+    }
+  }
+
   return (
     <>
       <div className="topbar">
@@ -31,6 +46,11 @@ export default function Decisions() {
           <h1>{t("decisions.title")}</h1>
           <p>{t("decisions.description")}</p>
         </div>
+        {canWrite && rows.length > 0 && (
+          <button className="btn" disabled={busyAll} onClick={unblockAll}>
+            {busyAll ? t("decisions.unblocking") : t("decisions.unblockAll")}
+          </button>
+        )}
       </div>
       {error && <div className="error">{error}</div>}
       {warning && <div className="error" style={{ background: "rgba(180,83,9,.08)", color: "var(--warn)" }}>{warning}</div>}

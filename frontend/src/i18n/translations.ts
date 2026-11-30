@@ -255,6 +255,9 @@ export const translations = {
       origin: "Origin",
       until: "Until",
       unblock: "Unblock",
+      unblockAll: "Unblock all",
+      unblockAllConfirm: "Remove every active CrowdSec decision? Community (CAPI) bans may return later.",
+      unblocking: "Unblocking…",
     },
     audit: {
       title: "Audit",
@@ -640,6 +643,9 @@ export const translations = {
       origin: "Origine",
       until: "Fino a",
       unblock: "Sblocca",
+      unblockAll: "Sblocca tutto",
+      unblockAllConfirm: "Rimuovere tutte le decisioni CrowdSec attive? I ban community (CAPI) possono tornare.",
+      unblocking: "Sblocco in corso…",
     },
     audit: {
       title: "Audit",

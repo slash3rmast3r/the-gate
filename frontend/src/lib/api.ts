@@ -190,12 +190,13 @@ export const api = {
     );
   },
   decisions: () => req<{ decisions: any[]; warning?: string }>("/api/decisions"),
-  deleteDecision: (opts: { scope?: string; value?: string; id?: number | string }) => {
+  deleteDecision: (opts: { scope?: string; value?: string; id?: number | string; all?: boolean }) => {
     const p = new URLSearchParams();
+    if (opts.all) p.set("all", "1");
     if (opts.scope) p.set("scope", opts.scope);
     if (opts.value) p.set("value", opts.value);
     if (opts.id != null && opts.id !== "") p.set("id", String(opts.id));
-    return req<{ ok: boolean }>(`/api/decisions?${p.toString()}`, { method: "DELETE" });
+    return req<{ ok: boolean; removed?: number }>(`/api/decisions?${p.toString()}`, { method: "DELETE" });
   },
   audit: (opts?: AuditQuery) => {
     const p = new URLSearchParams();

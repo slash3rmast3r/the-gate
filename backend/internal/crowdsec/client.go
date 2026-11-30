@@ -190,6 +190,45 @@ func (c *Client) DeleteDecisionByID(id int) error {
 	return c.doWatcher(req)
 }
 
+// DeleteAllDecisions removes every active decision visible via the bouncer API.
+func (c *Client) DeleteAllDecisions() (removed int, err error) {
+	// Prefer LAPI bulk delete when accepted by this CrowdSec version.
+	req, err := http.NewRequest(http.MethodDelete, c.base+"/v1/decisions", nil)
+	if err == nil {
+		if err := c.doWatcher(req); err == nil {
+			return -1, nil // unknown count — caller may refresh list
+		}
+	}
+	list, err := c.Decisions(0)
+	if err != nil {
+		return 0, err
+	}
+	var first error
+	for _, d := range list {
+		if d.ID > 0 {
+			if e := c.DeleteDecisionByID(d.ID); e != nil {
+				if first == nil {
+					first = e
+				}
+				continue
+			}
+			removed++
+			continue
+		}
+		if e := c.DeleteDecision(d.Scope, d.Value); e != nil {
+			if first == nil {
+				first = e
+			}
+			continue
+		}
+		removed++
+	}
+	if removed == 0 && first != nil {
+		return 0, first
+	}
+	return removed, nil
+}
+
 func (c *Client) doWatcher(req *http.Request) error {
 	token, err := c.watcherToken()
 	if err != nil {
