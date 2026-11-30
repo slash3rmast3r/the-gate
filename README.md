@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.0** |
+| **Version** | **0.5.1** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -25,7 +25,7 @@ The Gate is **not** a binary fork of SafeLine. It orchestrates open components (
 - **Security rules** — Cloudflare-style conditions (per-app or global); regex validated server-side
 - **Antibot JS challenge**, **DNSBL** (IPv4 + best-effort IPv6), **bad-behavior auto-ban** (CrowdSec)
 - **WWW redirect**, custom request/response headers, WebSocket sticky cookie
-- **Allow / Deny** IP groups (deny enforced at the edge + CrowdSec decisions), traffic sparklines, decisions, audit filters, certificates UI
+- **Allow / Deny** IP groups (deny enforced at the edge + CrowdSec decisions), traffic sparklines, decisions (**Sblocca** / **Sblocca tutto**), audit filters, certificates UI
 - **Bulk actions** on selected applications; import reports skipped apps
 - **RBAC** — local admin; OIDC users default to **viewer** unless listed in `GATE_ADMIN_USERS`
 - **i18n** EN/IT, panel themes, custom error pages
@@ -220,10 +220,15 @@ Components are **coupled**. Safe vs risky:
 - `crowdsecurity/crowdsec:v1.6.9`
 - `postgres:16-alpine`, `nginx:1.30.8-alpine` (NGINX2Root-patched; do not use 1.27.x)
 - Default CRS from [`crs-version.txt`](./crs-version.txt) (currently `v4.14.0`)
-- Product images report version **0.5.0** (`/api/version`, Dashboard)
+- Product images report version **0.5.1** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What’s new in 0.5.1
+
+- Decisions: **Unblock all** (`DELETE /api/decisions?all=1`) with confirm; machine JWT already required for writes
+- Agent routine: always refresh README for operator-visible changes, bump semver on ship, double coherence check (static + runtime)
 
 ### What’s new in 0.5.0
 
@@ -231,6 +236,7 @@ After any image bump: backup → deploy → check `docker compose ps`, admin log
 - Single `gate-check` middleware (cached apps/rules) instead of four separate forwardAuth hops
 - Dashboard home, audit filters/pagination, traffic series for sparklines
 - Admin/viewer RBAC, persisted login lockouts, optional separate CrowdSec LAPI key
+- CrowdSec **Sblocca** via machine credentials (`GATE_CROWDSEC_CREDENTIALS`), not bouncer key
 - nginx **1.30.8** (NGINX2Root-patched), CI smoke + GitHub Release on `v*` tags
 
 ---

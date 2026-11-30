@@ -5,7 +5,7 @@ RUN apk add --no-cache git ca-certificates
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-ARG GATE_VERSION=0.5.0
+ARG GATE_VERSION=0.5.1
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
   -ldflags="-s -w -X github.com/overthecloud/the-gate/internal/api.Version=${GATE_VERSION}" \
   -o /out/gate ./cmd/gate
