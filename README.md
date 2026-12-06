@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.2** |
+| **Version** | **0.5.3** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -209,21 +209,30 @@ Components are **coupled**. Safe vs risky:
 | nginx patch (gate-errors) | Yes | Low risk |
 | CrowdSec `v1.6.x` patch | Usually yes with same Traefik plugin | Smoke AppSec + decisions |
 | Traefik `v3.3.x` patch | Usually yes with **same** plugin pins | Smoke HTTPS + middlewares |
-| Traefik minor (`v3.3` → `v3.4`) | — | Re-check plugin release notes; bump plugins if required |
-| CrowdSec minor (`1.6` → `1.7`) | — | Check AppSec + bouncer plugin requirements |
+| Traefik → `v3.7.20` / `v3.8.0` | — | **Blocked:** Yaegi plugins (bouncer + Coraza) crash-loop; retest before bump |
+| CrowdSec minor (`1.6` → `1.7`/`1.8`) | — | Check AppSec + bouncer plugin requirements (bot detection needs CrowdSec ≥1.8) |
 | Traefik / CrowdSec **major** | — | Staging only; treat as a project upgrade |
 | Plugin major (bouncer / Coraza) | — | Must match Traefik major; never bump alone blindly |
 
 **Current pins (see compose / `traefik.yml`):**
 
-- `traefik:v3.3` + plugins `crowdsec-bouncer-traefik-plugin` / `coraza-http-wasm-traefik`
-- `crowdsecurity/crowdsec:v1.6.9`
-- `postgres:16-alpine`, `nginx:1.30.8-alpine` (NGINX2Root-patched; do not use 1.27.x)
-- Default CRS from [`crs-version.txt`](./crs-version.txt) (currently `v4.14.0`)
-- Product images report version **0.5.2** (`/api/version`, Dashboard)
+- `traefik:v3.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.4.4** / `coraza-http-wasm-traefik` **v0.3.0** (WASM `settings.mounts: [/etc/coraza]`)
+- `crowdsecurity/crowdsec:v1.6.9` (1.8.x deferred — AppSec retest)
+- `postgres:16-alpine`, `nginx:1.30.8-alpine` (patched through CVE-2026-132779; do not use 1.27.x)
+- OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.25.2` LTS** (`.conf` + `.data`/`.map`; `v4.31.0` deferred for FP soak)
+- Go deps: `golang.org/x/crypto` / `x/net`, `pgx/v5` current patched
+- Product images report version **0.5.3** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What’s new in 0.5.3
+
+- Cursor skill **`the-gate`**: coherence + runtime smoke, pin/CVE updates, improvements, README/semver lockstep; commit/push to GitHub **and** Gitea only after an operator summary confirmation
+- OWASP CRS **v4.25.2 LTS** (path RCE / charset / multipart bypass fixes); fetch copies `.data`/`.map` too
+- Coraza WASM: Traefik plugin `settings.mounts` for host CRS bind-mount
+- Go dependency security bumps (`x/crypto`, `x/net`, `pgx`)
+- Traefik **v3.7.20 / v3.8.0** + bouncer **v1.8.x** deferred (Yaegi crash); CVE risk lowered by no Compress middleware + file provider only
 
 ### What’s new in 0.5.2
 
@@ -253,8 +262,11 @@ After any image bump: backup → deploy → check `docker compose ps`, admin log
 | **CI pipeline** | Present | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Gitleaks, Go vet/build/test, frontend build, Compose validate, Docker build, compose smoke |
 | **Release** | Present | [`.github/workflows/release.yml`](./.github/workflows/release.yml) — tag `v*` → GHCR + GitHub Release notes |
 | **Renovate** | Present | [`renovate.json`](./renovate.json) — Compose/Dockerfile, Go/npm, Actions, Traefik plugin pins, `crs-version.txt` |
+| **Agent skill `the-gate`** | Present | [`.cursor/skills/the-gate/`](./.cursor/skills/the-gate/) — maintenance pass (coherence, smoke, pin/CVE updates, improvements); dual-remote push after confirmation |
 
 Enable the **Renovate GitHub App** on the repository so dependency PRs are opened automatically. Majors for Docker/plugins require approval (no blind `:latest`).
+
+In Cursor, invoke the skill when you want a full Gate health/update/security pass (`the-gate`, “aggiorna The Gate”, “CVE Gate”). The skill keeps this README aligned whenever operator-visible pins, features, or env vars change.
 
 ---
 
@@ -328,6 +340,7 @@ crowdsec/                     # acquis / AppSec wiring
 errorpages/                   # custom error HTML
 scripts/                      # bootstrap, fetch-crs, backup
 .github/workflows/            # CI + release
+.cursor/skills/the-gate/      # Cursor maintenance skill
 renovate.json                 # dependency updates
 ```
 

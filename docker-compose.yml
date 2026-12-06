@@ -93,6 +93,8 @@ services:
     tmpfs: ["/var/cache/nginx", "/var/run", "/tmp"]
 
   traefik:
+    # Stay on v3.3 until Yaegi plugins (CrowdSec bouncer + Coraza WASM) run on v3.7.20 / v3.8.0
+    # without crash loops. CVE exposure mitigated: no Compress middleware; file provider only.
     image: traefik:v3.3
     container_name: gate-traefik
     restart: always

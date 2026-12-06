@@ -14,7 +14,7 @@ import (
 )
 
 // defaultCRS is the fallback when crs-version.txt is missing (keep in sync via that file).
-const defaultCRS = "v4.14.0"
+const defaultCRS = "v4.25.2"
 
 func DefaultCRSVersion() string {
 	candidates := []string{
@@ -91,7 +91,8 @@ func UpdateCRS(corazaDir, version string) (string, error) {
 		if err != nil || info.IsDir() {
 			return err
 		}
-		if !strings.HasSuffix(info.Name(), ".conf") {
+		name := info.Name()
+		if !strings.HasSuffix(name, ".conf") && !strings.HasSuffix(name, ".data") && !strings.HasSuffix(name, ".map") {
 			return nil
 		}
 		rel, _ := filepath.Rel(rulesSrc, path)

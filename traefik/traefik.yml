@@ -46,10 +46,16 @@ experimental:
   plugins:
     crowdsec:
       moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+      # Do not bump to v1.8.x while on Traefik v3.3 — test with patched Traefik first.
+      # Traefik v3.7.20 / v3.8.0 currently Yaegi-crash with these plugins (split stack / fault).
       version: v1.4.4
     coraza:
       moduleName: github.com/jcchavezs/coraza-http-wasm-traefik
       version: v0.3.0
+      # Expose host CRS bind-mount into the WASM guest FS (needed for Include paths).
+      settings:
+        mounts:
+          - /etc/coraza
 
 serversTransport:
   insecureSkipVerify: false
