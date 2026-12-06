@@ -262,7 +262,7 @@ After any image bump: backup → deploy → check `docker compose ps`, admin log
 | **CI pipeline** | Present | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) — Gitleaks, Go vet/build/test, frontend build, Compose validate, Docker build, compose smoke |
 | **Release** | Present | [`.github/workflows/release.yml`](./.github/workflows/release.yml) — tag `v*` → GHCR + GitHub Release notes |
 | **Renovate** | Present | [`renovate.json`](./renovate.json) — Compose/Dockerfile, Go/npm, Actions, Traefik plugin pins, `crs-version.txt` |
-| **Agent skill `the-gate`** | Present | [`.cursor/skills/the-gate/`](./.cursor/skills/the-gate/) — maintenance pass (coherence, smoke, pin/CVE updates, improvements); dual-remote push after confirmation |
+| **Agent skill `the-gate`** | Local only | Cursor skill/rules under `.cursor/` (gitignored) — maintenance pass; not shipped on GitHub/Gitea |
 
 Enable the **Renovate GitHub App** on the repository so dependency PRs are opened automatically. Majors for Docker/plugins require approval (no blind `:latest`).
 
@@ -340,7 +340,6 @@ crowdsec/                     # acquis / AppSec wiring
 errorpages/                   # custom error HTML
 scripts/                      # bootstrap, fetch-crs, backup
 .github/workflows/            # CI + release
-.cursor/skills/the-gate/      # Cursor maintenance skill
 renovate.json                 # dependency updates
 ```
 

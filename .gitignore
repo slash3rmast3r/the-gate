@@ -42,7 +42,8 @@ backend/coverage.out
 *.exe
 *.test
 
-# IDE / OS
+# IDE / OS / Cursor (skills & rules stay local — not in remotes)
+.cursor/
 .DS_Store
 Thumbs.db
 *.bak
