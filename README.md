@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.3** |
+| **Version** | **0.5.4** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -207,24 +207,33 @@ Components are **coupled**. Safe vs risky:
 | CRS / Hub only | Yes — independent of Traefik image | Test WAF false positives |
 | Postgres `16.x` patch | Yes within major 16 | Backup first |
 | nginx patch (gate-errors) | Yes | Low risk |
-| CrowdSec `v1.6.x` patch | Usually yes with same Traefik plugin | Smoke AppSec + decisions |
+| CrowdSec `v1.7.x` patch | Usually yes with same Traefik plugin | Smoke AppSec + decisions |
 | Traefik `v3.3.x` patch | Usually yes with **same** plugin pins | Smoke HTTPS + middlewares |
-| Traefik → `v3.7.20` / `v3.8.0` | — | **Blocked:** Yaegi plugins (bouncer + Coraza) crash-loop; retest before bump |
-| CrowdSec minor (`1.6` → `1.7`/`1.8`) | — | Check AppSec + bouncer plugin requirements (bot detection needs CrowdSec ≥1.8) |
+| Traefik → `v3.7.23` / `v3.8.3` | — | **Deferred:** Yaegi plugins (bouncer + Coraza) need a soak; 3.0–3.6 are EOL with no patches |
+| CrowdSec minor (`1.7` → `1.8`) | — | Check AppSec + bouncer plugin requirements (bot detection needs CrowdSec ≥1.8) |
 | Traefik / CrowdSec **major** | — | Staging only; treat as a project upgrade |
 | Plugin major (bouncer / Coraza) | — | Must match Traefik major; never bump alone blindly |
 
 **Current pins (see compose / `traefik.yml`):**
 
 - `traefik:v3.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.4.4** / `coraza-http-wasm-traefik` **v0.3.0** (WASM `settings.mounts: [/etc/coraza]`)
-- `crowdsecurity/crowdsec:v1.6.9` (1.8.x deferred — AppSec retest)
-- `postgres:16-alpine`, `nginx:1.30.8-alpine` (patched through CVE-2026-132779; do not use 1.27.x)
-- OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.25.2` LTS** (`.conf` + `.data`/`.map`; `v4.31.0` deferred for FP soak)
-- Go deps: `golang.org/x/crypto` / `x/net`, `pgx/v5` current patched
-- Product images report version **0.5.3** (`/api/version`, Dashboard)
+- `crowdsecurity/crowdsec:v1.7.8` (1.8.x deferred — AppSec/plugin retest; bot detection needs 1.8 + plugin 1.8)
+- `postgres:16-alpine`, `nginx:1.30.9-alpine` (patched through CVE-2026-141128 and related 1.30.9 CVEs; do not use 1.27.x)
+- OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.25.3` LTS** (`.conf` + `.data`/`.map`; `v4.32.0` deferred for FP soak)
+- Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line
+- Product images report version **0.5.4** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What’s new in 0.5.4
+
+- nginx **1.30.9** (TLS 1.3 keepalive / request-body UAF and related CVEs)
+- OWASP CRS **v4.25.3 LTS** (ReDoS, upload bypass, SQLi tautology backports)
+- CrowdSec **v1.7.8** (AppSec chunked/HTTP-2 body inspection + LAPI gzip cap)
+- gate-api builds on **Go 1.26**; Alpine runtime **3.23**; `x/net` / `x/text` govulncheck fixes
+- Windows `fetch-crs.ps1` now reads `crs-version.txt` and copies `.data`/`.map` like the bash script
+- Traefik **v3.7.23 / v3.8.3** + CrowdSec **1.8.x** + bouncer **v1.8.x** still deferred (Yaegi/plugin soak)
 
 ### What’s new in 0.5.3
 

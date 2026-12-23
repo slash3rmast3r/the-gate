@@ -14,7 +14,7 @@ import (
 )
 
 // defaultCRS is the fallback when crs-version.txt is missing (keep in sync via that file).
-const defaultCRS = "v4.25.2"
+const defaultCRS = "v4.25.3"
 
 func DefaultCRSVersion() string {
 	candidates := []string{

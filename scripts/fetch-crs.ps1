@@ -1,7 +1,12 @@
 # Download OWASP CRS into coraza/rules for Coraza WASM
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$CrsVer = if ($env:CRS_VER) { $env:CRS_VER } else { "v4.14.0" }
+$PinFile = Join-Path $Root "crs-version.txt"
+$CrsVer = $env:CRS_VER
+if (-not $CrsVer -and (Test-Path $PinFile)) {
+  $CrsVer = (Get-Content $PinFile -Raw).Trim()
+}
+if (-not $CrsVer) { $CrsVer = "v4.25.3" }
 $Tmp = Join-Path $env:TEMP ("the-gate-crs-" + [guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $Tmp | Out-Null
 
@@ -23,9 +28,19 @@ try {
   $RulesDest = Join-Path $Dest "rules"
   if (Test-Path $RulesDest) { Remove-Item $RulesDest -Recurse -Force }
   New-Item -ItemType Directory -Path $RulesDest | Out-Null
-  Copy-Item (Join-Path $Src.FullName "rules\*.conf") $RulesDest -Force
+  $RulesSrc = Join-Path $Src.FullName "rules"
+  # .conf rules + .data / .map / supporting lists referenced by SecRule
+  Get-ChildItem -Path $RulesSrc -Recurse -File | Where-Object {
+    $_.Extension -in ".conf", ".data", ".map"
+  } | ForEach-Object {
+    $rel = $_.FullName.Substring($RulesSrc.Length).TrimStart("\", "/")
+    $target = Join-Path $RulesDest $rel
+    $parent = Split-Path -Parent $target
+    if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent | Out-Null }
+    Copy-Item $_.FullName $target -Force
+  }
 
-  $Count = (Get-ChildItem $RulesDest -Filter *.conf).Count
+  $Count = (Get-ChildItem $RulesDest -Recurse -File).Count
   Write-Host "CRS installed under coraza/rules ($Count files)"
 }
 finally {

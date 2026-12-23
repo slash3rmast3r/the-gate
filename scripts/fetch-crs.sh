@@ -8,7 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 if [[ -z "${CRS_VER:-}" && -f "$ROOT/crs-version.txt" ]]; then
   CRS_VER="$(tr -d '[:space:]' < "$ROOT/crs-version.txt")"
 fi
-CRS_VER="${CRS_VER:-v4.25.2}"
+CRS_VER="${CRS_VER:-v4.25.3}"
 echo "Fetching OWASP CRS ${CRS_VER}..."
 
 curl -fsSL "https://github.com/coreruleset/coreruleset/archive/refs/tags/${CRS_VER}.tar.gz" \

@@ -36,7 +36,7 @@ services:
     cap_add: ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE"]
 
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.6.9
+    image: crowdsecurity/crowdsec:v1.7.8
     container_name: gate-crowdsec
     restart: always
     environment:
@@ -79,8 +79,8 @@ services:
     read_only: true
 
   gate-errors:
-    # Patched for NGINX2Root (>= 1.30.7 / 1.31.9). Do not use 1.27.x.
-    image: nginx:1.30.8-alpine
+    # Patched for NGINX2Root and 1.30.9 CVEs (>= 1.30.9). Do not use 1.27.x.
+    image: nginx:1.30.9-alpine
     container_name: gate-errors
     restart: always
     volumes:
@@ -93,8 +93,8 @@ services:
     tmpfs: ["/var/cache/nginx", "/var/run", "/tmp"]
 
   traefik:
-    # Stay on v3.3 until Yaegi plugins (CrowdSec bouncer + Coraza WASM) run on v3.7.20 / v3.8.0
-    # without crash loops. CVE exposure mitigated: no Compress middleware; file provider only.
+    # Stay on v3.3 until Yaegi plugins (CrowdSec bouncer + Coraza WASM) run on v3.7.23 / v3.8.3
+    # without crash loops. 3.0–3.6 are EOL. CVE exposure mitigated: no Compress middleware; file provider only.
     image: traefik:v3.3
     container_name: gate-traefik
     restart: always
