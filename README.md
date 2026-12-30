@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.7** |
+| **Version** | **0.5.8** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -272,10 +272,38 @@ Components are **coupled**. Safe vs risky:
 - OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.32.0`** (`.conf` + `.data`/`.map`)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.5.7** (`/api/version`, Dashboard)
+- Product images report version **0.5.8** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.5.8 - patched base images
+
+**Security**
+
+- **`apk upgrade` before `apk add` in both Dockerfiles.** A base image ships the
+  package versions that existed when upstream last rebuilt it, which is not the
+  same as the current state of the branch. Scanning the running images showed
+  the gap:
+
+  | Image | HIGH before | after |
+  |---|---|---|
+  | `the-gate-api` (alpine 3.23.8) | 13 | **0** |
+  | `the-gate-ui` (nginx 1.30.9-alpine) | 9 | **0** |
+
+  The API image carried OpenSSL (`libcrypto3`/`libssl3`) two patch levels
+  behind, now `3.5.10-r0`, plus busybox at `1.37.0-r34`. Nothing was wrong with
+  the pins: `nginx` is on the patched 1.30.9 line and Postgres on 16.16. The
+  drift was in the packages *around* them.
+
+Verified independently in the same scan: the Traefik and `gate-api` binaries
+report **zero** vulnerabilities, which confirms the 0.5.6 upgrade from the
+outside.
+
+Checks worth repeating, since no tool covers them all: `govulncheck` sees only
+gate-api's Go code, `npm audit` only the UI dependencies, OSV the image
+components, and a container scanner the OS packages. A clean result from one
+says nothing about the others.
 
 ### What's new in 0.5.7 - WAF rules, CrowdSec 1.8, alias headers
 

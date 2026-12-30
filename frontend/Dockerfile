@@ -9,7 +9,10 @@ RUN npm run build
 
 # Patched through nginx 1.30.9 (NGINX2Root + CVE-2026-141128 TLS keepalive)
 FROM nginx:1.30.9-alpine
-RUN apk add --no-cache openssl
+# upgrade before add: nginx itself is on the patched 1.30.9 line, but the
+# Alpine packages around it (busybox and friends) are those of the last
+# upstream rebuild, which trailed the branch.
+RUN apk upgrade --no-cache && apk add --no-cache openssl
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY docker-entrypoint.d/10-gate-cert.sh /docker-entrypoint.d/10-gate-cert.sh
 COPY --from=build /app/dist /usr/share/nginx/html
