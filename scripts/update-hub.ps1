@@ -50,9 +50,27 @@ function Invoke-Step {
     Write-Host ("  would run: {0} {1}" -f $Exe, ($Arguments -join " "))
     return
   }
-  & $Exe @Arguments
+
+  # docker and cscli write progress and harmless warnings to stderr (for
+  # example "a new CrowdSec release is available"). With
+  # $ErrorActionPreference = 'Stop', PowerShell 5.1 turns any stderr line from
+  # a native command into a terminating NativeCommandError, which aborted the
+  # run before the upgrade step. Judge the result by the exit code instead.
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $output = & $Exe @Arguments 2>&1
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+
   if ($LASTEXITCODE -ne 0) {
+    # On failure always surface what the tool said, even with -Quiet.
+    $output | ForEach-Object { Write-Host "  $_" }
     throw ("command failed ({0}): {1} {2}" -f $LASTEXITCODE, $Exe, ($Arguments -join " "))
+  }
+  if (-not $Quiet) {
+    $output | ForEach-Object { Write-Host "  $_" }
   }
 }
 
