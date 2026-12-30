@@ -89,7 +89,10 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          # metadata-action's {{version}} drops the leading v, so the published
+          # tags are `0.5.6` and `0.5` — never `v0.5.6`. Quoting github.ref_name
+          # here advertised an image reference that does not resolve.
           body: |
             Images:
-            - `ghcr.io/${{ github.repository_owner }}/the-gate-api:${{ github.ref_name }}`
-            - `ghcr.io/${{ github.repository_owner }}/the-gate-ui:${{ github.ref_name }}`
+            - `ghcr.io/${{ github.repository_owner }}/the-gate-api:${{ steps.ver.outputs.version }}`
+            - `ghcr.io/${{ github.repository_owner }}/the-gate-ui:${{ steps.ver.outputs.version }}`
