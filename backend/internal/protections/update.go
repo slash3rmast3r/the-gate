@@ -133,6 +133,13 @@ func UpdateCrowdSecHub(container string) (string, error) {
 	return "CrowdSec hub updated/upgraded:\n" + msg, nil
 }
 
+// maxExtractedBytes caps what a single CRS archive may expand to. The release
+// is a few MB; this leaves generous headroom while keeping a malformed or
+// hostile archive from filling the disk of the host that terminates TLS.
+// A var, not a const, so the tests can shrink it instead of building a 256 MiB
+// fixture to prove the limit works.
+var maxExtractedBytes int64 = 256 << 20 // 256 MiB
+
 func untarGz(r io.Reader, dest string) error {
 	gr, err := gzip.NewReader(r)
 	if err != nil {
@@ -140,6 +147,7 @@ func untarGz(r io.Reader, dest string) error {
 	}
 	defer gr.Close()
 	tr := tar.NewReader(gr)
+	var written int64
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -166,11 +174,19 @@ func untarGz(r io.Reader, dest string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(f, tr); err != nil {
-				f.Close()
+			// Copy through the remaining budget rather than io.Copy, so a
+			// decompression bomb is cut off instead of being written out in
+			// full. The header size is not trusted: it is attacker-controlled
+			// and need not match the actual payload.
+			n, err := io.Copy(f, io.LimitReader(tr, maxExtractedBytes-written+1))
+			f.Close()
+			if err != nil {
 				return err
 			}
-			f.Close()
+			written += n
+			if written > maxExtractedBytes {
+				return fmt.Errorf("archive expands beyond %d bytes", int64(maxExtractedBytes))
+			}
 		}
 	}
 	return nil
