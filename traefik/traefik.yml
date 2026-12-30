@@ -46,9 +46,12 @@ experimental:
   plugins:
     crowdsec:
       moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
-      # Do not bump to v1.8.x while on Traefik v3.3 — test with patched Traefik first.
-      # Traefik v3.7.20 / v3.8.0 currently Yaegi-crash with these plugins (split stack / fault).
-      version: v1.4.4
+      # Bumped together with Traefik v3.8.3: the earlier Yaegi crash (split
+      # stack / fault) on v3.7.20 / v3.8.0 does not reproduce on v3.8.3 with
+      # plugin v1.8.5. Verified in an isolated stack: both plugins load, a
+      # clean request passes, SQLi and path traversal are blocked by CRS, and
+      # the bouncer registers against a v1.7.8 LAPI.
+      version: v1.8.5
     coraza:
       moduleName: github.com/jcchavezs/coraza-http-wasm-traefik
       version: v0.3.0

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.5** |
+| **Version** | **0.5.6** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -258,26 +258,79 @@ Components are **coupled**. Safe vs risky:
 | Postgres `16.x` patch | Yes within major 16 | Backup first |
 | nginx patch (gate-errors) | Yes | Low risk |
 | CrowdSec `v1.7.x` patch | Usually yes with same Traefik plugin | Smoke AppSec + decisions |
-| Traefik `v3.3.x` patch | Usually yes with **same** plugin pins | Smoke HTTPS + middlewares |
-| Traefik → `v3.7.23` / `v3.8.3` | — | **Deferred:** Yaegi plugins (bouncer + Coraza) need a soak; 3.0–3.6 are EOL with no patches |
+| Traefik `v3.8.x` patch | Usually yes with **same** plugin pins | Smoke HTTPS + middlewares |
+| Traefik → next minor | — | Re-test both Yaegi plugins in an isolated stack first; see the 0.5.6 notes for the procedure |
 | CrowdSec minor (`1.7` → `1.8`) | — | Check AppSec + bouncer plugin requirements (bot detection needs CrowdSec ≥1.8) |
 | Traefik / CrowdSec **major** | — | Staging only; treat as a project upgrade |
 | Plugin major (bouncer / Coraza) | — | Must match Traefik major; never bump alone blindly |
 
 **Current pins (see compose / `traefik.yml`):**
 
-- `traefik:v3.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.4.4** / `coraza-http-wasm-traefik` **v0.3.0** (WASM `settings.mounts: [/etc/coraza]`)
+- `traefik:v3.8.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.8.5** / `coraza-http-wasm-traefik` **v0.3.0** (WASM `settings.mounts: [/etc/coraza]`)
 - `crowdsecurity/crowdsec:v1.7.8` (1.8.x deferred — AppSec/plugin retest; bot detection needs 1.8 + plugin 1.8)
 - `postgres:16-alpine`, `nginx:1.30.9-alpine` (patched through CVE-2026-141128 and related 1.30.9 CVEs; do not use 1.27.x)
 - OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.25.3` LTS** (`.conf` + `.data`/`.map`; `v4.32.0` deferred for FP soak)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.5.5** (`/api/version`, Dashboard)
+- Product images report version **0.5.6** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
 
-### What’s new in 0.5.5 — security and reliability pass
+### What's new in 0.5.6 - Traefik off a dead-end branch
+
+**Security**
+
+- **Traefik `v3.3.7` → `v3.8.3`.** The 3.3 line receives no security fixes: none
+  of the advisories below were backported below 3.6.x, so the pin was a dead
+  end rather than a conservative choice. The ones that applied to this stack hit
+  the middlewares The Gate is built on:
+
+  | Advisory | Severity | Affects | Fixed in |
+  |---|---|---|---|
+  | GHSA-5m6w-wvh7-57vm | High | Pre-auth decision bypass via forwarded alias spoofing (`forwardAuth` = `gate-check`) | 3.6.14 |
+  | GHSA-6384-m2mw-rf54 | High | Spoofed `X-Forwarded-Prefix` bypasses auth even with `trustForwardHeader=false` | 3.6.14 |
+  | GHSA-x677-9fxg-v5c5 | High | Identity spoofing via underscore header-field variants | 3.6.22 |
+  | GHSA-hrpp-p4fc-wwf8 | High | ForwardAuth connection reuse enables cross-client impersonation | 3.7.16 |
+  | GHSA-4hjq-9h5c-252j | High | HTTP/2 frames panic the server (edge DoS) | 3.6.10 |
+  | GHSA-p6hg-qh38-555r | Moderate | `errors` middleware forwards `Authorization`/`Cookie` to `gate-errors` | 3.6.15 |
+  | GHSA-fw45-f5q2-2p4x | Moderate | Unbounded read of the auth server response (OOM via `gate-check`) | 3.6.9 |
+  | GHSA-qr99-7898-vr7c | Moderate | BasicAuth identity spoofing via non-canonical header fields | 3.6.x |
+
+  The first two matter most: 0.5.5 hardened client-IP handling *inside*
+  `gate-check`, but those bypass the decision upstream, so the hardened check
+  could be skipped entirely.
+
+  Not applicable here: the `ReplacePathRegex` traversal (Critical) and the
+  `StripPrefix` bypasses — The Gate generates neither middleware — and the HTTP/3
+  issues, since no HTTP/3 entrypoint is configured.
+
+- **CrowdSec bouncer plugin `v1.4.4` → `v1.8.5`**, bumped together with Traefik.
+  Also fixes the plugin forwarding a truncated request body after an AppSec read.
+
+The upgrade was blocked on a reported Yaegi crash (split stack / fault) on
+v3.7.20 / v3.8.0. It does not reproduce on v3.8.3 with plugin v1.8.5, verified
+in an isolated stack before changing the pin: both plugins load, a clean request
+returns 200, SQLi and path traversal are blocked by CRS, and the bouncer
+registers against a v1.7.8 LAPI. Repeat that check before the next minor.
+
+**Maintenance**
+
+- CI now lints the scripts and itself: ShellCheck and `bash -n` over every
+  `.sh`, a PowerShell parse of every `.ps1`, a guard that keeps `.ps1` files
+  ASCII (non-ASCII silently breaks parsing under Windows PowerShell 5.1), and
+  actionlint over the workflows.
+- `smoke` reuses the images `docker-build` already put in the layer cache
+  instead of compiling both a second time.
+- `release.yml` strips the `v` from the tag before passing `GATE_VERSION`, so a
+  released image no longer reports a version no source file agrees with, and
+  fails early when the tag, `version.go` and `package.json` disagree.
+- Renovate's custom managers were inert: `fileMatch` has been removed from the
+  schema in favour of `managerFilePatterns`, so the Traefik plugin and CRS pins
+  were never being checked. Fixed — which is how the pins above drifted unseen.
+- `GATE_DB_URL` documented in `.env.example`.
+
+### What's new in 0.5.5 - security and reliability pass
 
 **Breaking / action required**
 

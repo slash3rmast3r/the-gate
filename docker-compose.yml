@@ -93,9 +93,14 @@ services:
     tmpfs: ["/var/cache/nginx", "/var/run", "/tmp"]
 
   traefik:
-    # Stay on v3.3 until Yaegi plugins (CrowdSec bouncer + Coraza WASM) run on v3.7.23 / v3.8.3
-    # without crash loops. 3.0–3.6 are EOL. CVE exposure mitigated: no Compress middleware; file provider only.
-    image: traefik:v3.3
+    # v3.3 was held back until the Yaegi plugins (CrowdSec bouncer + Coraza
+    # WASM) ran without crash loops; verified on v3.8.3 with bouncer v1.8.5,
+    # so the hold is lifted. Staying on v3.3 was no longer tenable: it is a
+    # dead end for security fixes, with none of the forwardAuth, errors or
+    # basicAuth advisories backported below 3.6.x — listed in the 0.5.6
+    # section of the README.
+    # Pinned to a patch, not the v3.8 tag, so an upgrade is always a commit.
+    image: traefik:v3.8.3
     container_name: gate-traefik
     restart: always
     depends_on:
