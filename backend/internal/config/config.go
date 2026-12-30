@@ -39,12 +39,17 @@ type Config struct {
 	CrowdsecContainer     string
 	AutoUpdateProtections bool
 	AutoUpdateHours       int
-	PublicBaseURL         string // e.g. https://gate.example.com:9444 for OIDC redirects
-	LogDir                string // Traefik access/error logs
-	ErrorPagesDir         string
-	GeoIPDBPath           string
-	ACMEStoragePath       string   // Traefik acme.json
-	AdminUsers            []string // GATE_ADMIN_USERS comma list; OIDC admin role
+	// PublicBaseURL is read from GATE_PUBLIC_URL (e.g.
+	// https://gate.example.com:9444) and is intended for OIDC redirects, but
+	// nothing consumes it yet: GATE_OIDC_REDIRECT_URL is configured in full.
+	// Deliberately left undocumented in .env.example so operators do not set
+	// it expecting an effect.
+	PublicBaseURL   string
+	LogDir          string // Traefik access/error logs
+	ErrorPagesDir   string
+	GeoIPDBPath     string
+	ACMEStoragePath string   // Traefik acme.json
+	AdminUsers      []string // GATE_ADMIN_USERS comma list; OIDC admin role
 
 	// TrustedProxies lists CIDRs allowed to set forwarded client-IP headers.
 	// Everything else is treated as a potentially hostile client: the peer

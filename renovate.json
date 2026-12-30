@@ -46,7 +46,7 @@
     {
       "customType": "regex",
       "description": "Traefik experimental plugins in traefik.yml",
-      "fileMatch": ["^traefik/traefik\\.yml$"],
+      "managerFilePatterns": ["/^traefik/traefik\\.yml$/"],
       "matchStrings": [
         "moduleName: github\\.com/(?<depName>[^\\n]+)\\n\\s+version: (?<currentValue>v?[^\\n]+)"
       ],
@@ -55,7 +55,7 @@
     {
       "customType": "regex",
       "description": "OWASP CRS pin (single source)",
-      "fileMatch": ["^crs-version\\.txt$"],
+      "managerFilePatterns": ["/^crs-version\\.txt$/"],
       "matchStrings": ["(?<currentValue>v[0-9.]+)"],
       "depNameTemplate": "coreruleset/coreruleset",
       "datasourceTemplate": "github-releases"
