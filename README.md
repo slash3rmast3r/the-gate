@@ -192,22 +192,61 @@ Updates are **layered**. Do not use `:latest` on Traefik/CrowdSec/Postgres in pr
 
 | Layer | What | How |
 |-------|------|-----|
-| **A — Intelligence** | OWASP CRS + CrowdSec Hub | Settings UI and/or `GATE_AUTO_UPDATE_*` |
+| **A — Intelligence** | OWASP CRS | Settings UI and/or `GATE_AUTO_UPDATE_*` |
+| **A — Intelligence** | CrowdSec Hub | [`scripts/update-hub.sh`](./scripts/update-hub.sh), scheduled daily by bootstrap |
 | **B — Images** | Traefik, CrowdSec, Postgres, nginx | Pin bump in `docker-compose.yml` + `pull` / `up -d` |
 | **C — Plugins** | CrowdSec bouncer + Coraza WASM | Versions in `traefik/traefik.yml` |
 | **D — Product** | gate-api / gate-ui | `git pull` + `compose build` or GHCR tags |
 
-**CrowdSec Hub from UI** needs the Docker socket (elevated trust). Since 0.5.5
-the default `gate-api` image runs unprivileged and ships no `docker-cli`, so the
-override also switches the build to the `hub-update` target (which runs as root
-by design):
+#### CrowdSec Hub updates
+
+The Hub carries the AppSec **virtual-patching rules**, so it has to keep moving
+after install — it is the CrowdSec counterpart of the CRS feed. There are three
+ways to refresh it, in order of preference:
+
+**1. `scripts/update-hub.sh` (recommended).** No Docker socket, works for
+compose, a standalone container, or CrowdSec installed on the host:
+
+```bash
+./scripts/update-hub.sh              # update + reload
+./scripts/update-hub.sh --dry-run    # show what it would do
+
+# Windows
+.\scripts\update-hub.ps1
+```
+
+`bootstrap.sh` / `bootstrap.ps1` run it once at the end of a fresh install and
+register a **daily job** (systemd timer, else cron; Scheduled Task on Windows).
+Set `GATE_SKIP_HUB_SCHEDULE=1` to opt out, or manage it later with:
+
+```bash
+sudo ./scripts/update-hub.sh --install-schedule
+sudo ./scripts/update-hub.sh --uninstall-schedule
+```
+
+**2. Restarting CrowdSec.** Because this stack mounts both the hub index and the
+data directory as volumes, the official entrypoint runs its own
+`hub update` + `hub upgrade` on every start, so `docker compose restart crowdsec`
+already refreshes the Hub. The script does it explicitly so the outcome is
+visible in the log and does not depend on the entrypoint's 24h index heuristic.
+
+**3. From the UI** (Settings → update CrowdSec). This needs the Docker socket
+*and* the `hub-update` image target, which the override selects:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.hub-update.yml up -d --build
 ```
 
-Socket access is equivalent to host root — leave this disabled on shared or
-untrusted hosts. CRS updates do **not** need it.
+Socket access is equivalent to host root, so prefer option 1 and leave this
+disabled on shared or untrusted hosts. CRS updates never need it.
+
+> **Note:** neither the UI button nor `cscli hub upgrade` loads the new items
+> into the running engine — CrowdSec has to restart. The script does that for
+> you unless you pass `--no-reload`.
+>
+> `GATE_AUTO_UPDATE_PROTECTIONS=true` updates **CRS only** unless the socket is
+> mounted; without it the Hub half of each cycle logs
+> `docker.sock not mounted` in the audit trail. Use the script instead.
 
 ### “Break-free” upgrade guidance
 
@@ -286,6 +325,9 @@ After any image bump: backup → deploy → check `docker compose ps`, admin log
 
 **Maintenance**
 
+- New `scripts/update-hub.sh` / `.ps1` keep the CrowdSec Hub current without
+  granting the control plane Docker-socket (host root) access. Bootstrap runs it
+  once and schedules it daily; `GATE_SKIP_HUB_SCHEDULE=1` opts out.
 - Frontend: `react-router-dom` 7 (fixes open-redirect, constructor-injection
   and ReDoS advisories), Vite 8, TypeScript 7 — `npm audit` reports 0
   vulnerabilities. A `package-lock.json` is now committed and CI uses `npm ci`.
@@ -418,7 +460,7 @@ traefik/                      # static + dynamic (API-managed)
 coraza/                       # OWASP CRS
 crowdsec/                     # acquis / AppSec wiring
 errorpages/                   # custom error HTML
-scripts/                      # bootstrap, fetch-crs, backup
+scripts/                      # bootstrap, fetch-crs, backup, update-hub
 .github/workflows/            # CI + release
 renovate.json                 # dependency updates
 ```
