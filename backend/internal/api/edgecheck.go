@@ -14,9 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/overthecloud/the-gate/internal/geoip"
 	"github.com/overthecloud/the-gate/internal/models"
-	"github.com/overthecloud/the-gate/internal/settings"
 	"github.com/overthecloud/the-gate/internal/store"
-	"gorm.io/gorm"
 )
 
 // edgeCheck is the unified Traefik forwardAuth entry (deny → geo → antibot → dnsbl → rules).
@@ -26,7 +24,7 @@ func (s *Server) edgeCheck(c *gin.Context) {
 
 func (s *Server) runUnifiedEdgeCheck(c *gin.Context) {
 	host := forwardedHost(c)
-	ip := clientIPFromRequest(c)
+	ip := s.clientIPFromRequest(c)
 	uri := firstNonEmpty(c.GetHeader("X-Forwarded-Uri"), c.GetHeader("X-Forwarded-URI"), c.Request.URL.RequestURI())
 	method := strings.ToUpper(firstNonEmpty(c.GetHeader("X-Forwarded-Method"), c.Request.Method))
 	ua := c.GetHeader("User-Agent")
@@ -41,7 +39,7 @@ func (s *Server) runUnifiedEdgeCheck(c *gin.Context) {
 		return
 	}
 
-	if blocked, msg := checkGeoBlock(ip, app, s.cfg.GeoIPDBPath); blocked {
+	if blocked, msg := checkGeoBlock(ip, app, s.geo); blocked {
 		c.Header("Content-Type", "text/plain")
 		c.String(http.StatusForbidden, msg)
 		return
@@ -54,7 +52,7 @@ func (s *Server) runUnifiedEdgeCheck(c *gin.Context) {
 		return
 	}
 
-	if blocked, msg, hdr := checkDNSBL(c.Request.Context(), ip, app, s.db); blocked {
+	if blocked, msg, hdr := s.checkDNSBL(c.Request.Context(), ip, app); blocked {
 		if hdr != "" {
 			c.Header("X-Gate-DNSBL", hdr)
 		}
@@ -63,7 +61,7 @@ func (s *Server) runUnifiedEdgeCheck(c *gin.Context) {
 		return
 	}
 
-	switch act, msg := evalSecurityRules(s.db, c, app, rules, host, uri, path, query, method, ip, ua); act {
+	switch act, msg := s.evalSecurityRules(c, app, rules, host, uri, path, query, method, ip, ua); act {
 	case "block":
 		c.Header("Content-Type", "text/plain")
 		c.String(http.StatusForbidden, msg)
@@ -129,15 +127,17 @@ func checkDenyCIDRs(ip string, app *models.Application, groups map[string]models
 	return false, ""
 }
 
-func checkGeoBlock(ip string, app *models.Application, geoDB string) (bool, string) {
-	if app == nil {
+// checkGeoBlock takes an already-open resolver: geoip2.Open mmaps the database
+// and the previous per-request geoip.New never closed it, leaking a file
+// descriptor on every request to a geo-blocked application.
+func checkGeoBlock(ip string, app *models.Application, resolver *geoip.Resolver) (bool, string) {
+	if app == nil || resolver == nil {
 		return false, ""
 	}
 	codes := parseCountryCodes(app.BlockedCountries)
 	if len(codes) == 0 {
 		return false, ""
 	}
-	resolver := geoip.New(geoDB)
 	iso := strings.ToUpper(resolver.Country(ip))
 	if iso == "" || iso == "UNKNOWN" || iso == "LOCAL" || iso == "XX" {
 		return false, ""
@@ -177,7 +177,7 @@ setTimeout(function(){ location.reload(); }, 1200);
 	return true, html
 }
 
-func checkDNSBL(ctx context.Context, ip string, app *models.Application, db *gorm.DB) (blocked bool, msg, note string) {
+func (s *Server) checkDNSBL(ctx context.Context, ip string, app *models.Application) (blocked bool, msg, note string) {
 	if app == nil || !app.DNSBLEnabled {
 		return false, "", ""
 	}
@@ -185,8 +185,14 @@ func checkDNSBL(ctx context.Context, ip string, app *models.Application, db *gor
 	if parsed == nil || parsed.IsLoopback() || parsed.IsPrivate() {
 		return false, "", ""
 	}
-	ops := settings.LoadOps(db)
-	zones := splitCSV(ops.DNSBLZones)
+	// Cached verdict: avoids a DNS round-trip (and a settings read) per request.
+	if listed, ok := s.dnsbl.get(ip); ok {
+		if listed {
+			return true, "blocked by dnsbl", "cached"
+		}
+		return false, "", "cached"
+	}
+	zones := splitCSV(s.dnsblZones())
 	if len(zones) == 0 {
 		return false, "", ""
 	}
@@ -206,8 +212,10 @@ func checkDNSBL(ctx context.Context, ip string, app *models.Application, db *gor
 			if err != nil || len(addrs) == 0 {
 				continue
 			}
+			s.dnsbl.set(ip, true)
 			return true, "blocked by dnsbl", "ipv4"
 		}
+		s.dnsbl.set(ip, false)
 		return false, "", ""
 	}
 
@@ -226,8 +234,10 @@ func checkDNSBL(ctx context.Context, ip string, app *models.Application, db *gor
 		if err != nil || len(addrs) == 0 {
 			continue
 		}
+		s.dnsbl.set(ip, true)
 		return true, "blocked by dnsbl", "ipv6"
 	}
+	s.dnsbl.set(ip, false)
 	return false, "", "ipv6-checked"
 }
 
@@ -244,7 +254,7 @@ func ipv6NibbleReversed(ip net.IP) string {
 	return strings.Join(parts, ".")
 }
 
-func evalSecurityRules(db *gorm.DB, c *gin.Context, app *models.Application, rules []models.SecurityRule, host, uri, path, query, method, ip, ua string) (action, msg string) {
+func (s *Server) evalSecurityRules(c *gin.Context, app *models.Application, rules []models.SecurityRule, host, uri, path, query, method, ip, ua string) (action, msg string) {
 	if len(rules) == 0 {
 		return "none", ""
 	}
@@ -264,13 +274,15 @@ func evalSecurityRules(db *gorm.DB, c *gin.Context, app *models.Application, rul
 		if !ruleMatches(r, host, uri, path, query, method, ip, ua, c) {
 			continue
 		}
-		store.BumpSecurityRuleHit(db, r.ID.String())
+		// Buffered: a synchronous UPDATE here turned every matched request
+		// into a database write (see internal/hitcounter).
+		s.hits.Inc(r.ID.String())
 		switch strings.ToLower(r.Action) {
 		case "allow":
 			return "allow", ""
 		case "log":
 			detail := method + " " + uri + " ip=" + ip
-			store.AddAudit(db, "rules", "security-rule-log", r.Name, detail)
+			store.AddAudit(s.db, "rules", "security-rule-log", r.Name, detail)
 			return "log", ""
 		default:
 			return "block", "blocked by security rule"

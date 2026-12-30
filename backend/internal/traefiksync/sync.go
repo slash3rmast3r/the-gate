@@ -86,7 +86,7 @@ func (s *Syncer) writeApp(a models.Application, groups map[string]models.IPGroup
 			cidrs = append(cidrs, parseCIDRs(g.CIDRs)...)
 		}
 	}
-	mws := middlewaresFor(a, allowName, basicName, headersName, len(cidrs) > 0)
+	mws := middlewaresFor(a, allowName, basicName, len(cidrs) > 0)
 
 	if len(cidrs) > 0 {
 		localMW[allowName] = map[string]any{
@@ -214,25 +214,34 @@ func (s *Syncer) writeApp(a models.Application, groups map[string]models.IPGroup
 	return os.WriteFile(filepath.Join(s.dir, name+".yml"), b, 0o644)
 }
 
-func middlewaresFor(a models.Application, allowName, basicName, headersName string, hasAllowlist ...bool) []string {
+// middlewaresFor builds the Traefik chain for an application.
+//
+// Order matters and is deliberate — Traefik runs middlewares in the listed
+// order, so each one only sees what the ones before it let through, and the
+// `errors` middleware only rewrites responses produced *after* itself:
+//
+//  1. secure-headers — outermost, so security headers are also present on
+//     responses that never reach the upstream (blocks, rate limits, 5xx).
+//  2. gate-errors    — must precede every middleware whose error pages we want
+//     to brand. Previously it sat last, so 403s from gate-check/CrowdSec/Coraza
+//     and 429s from the rate limiter bypassed the custom pages entirely.
+//     Note: 401 is intentionally not intercepted (see middlewares template),
+//     otherwise the basic-auth browser prompt would be replaced by an HTML page.
+//  3. crowdsec       — cheapest rejection of already-banned IPs.
+//  4. rate-limit     — sheds floods before any expensive work.
+//  5. allowlist      — static CIDR filter.
+//  6. basic/authentik auth — after flood control, so bcrypt and the SSO
+//     round-trip are not reachable by an unauthenticated flood.
+//  7. gate-check     — forwardAuth into the control plane (deny/geo/antibot/
+//     dnsbl/rules); the handler no-ops features that are disabled.
+//  8. coraza         — WAF body inspection, the most expensive step, last.
+func middlewaresFor(a models.Application, allowName, basicName string, hasAllowlist bool) []string {
 	var mws []string
-	allowlist := parseCIDRs(a.AllowCIDRs) != nil
-	if len(hasAllowlist) > 0 {
-		allowlist = hasAllowlist[0]
+
+	mws = append(mws, "secure-headers@file")
+	if a.CustomErrors {
+		mws = append(mws, "gate-errors@file")
 	}
-	if allowlist {
-		mws = append(mws, allowName+"@file")
-	}
-	switch strings.ToLower(a.AuthMode) {
-	case "basic":
-		if a.BasicAuthUser != "" && a.BasicAuthPass != "" && a.BasicAuthPass != "********" {
-			mws = append(mws, basicName+"@file")
-		}
-	case "authentik", "forward-auth", "sso":
-		mws = append(mws, "authentik-forward@file")
-	}
-	// Unified forwardAuth: deny/geo/antibot/dnsbl/rules (handler no-ops disabled features).
-	mws = appendUnique(mws, "gate-check@file")
 
 	mode := strings.ToLower(a.DefenseMode)
 	if mode == "" {
@@ -242,13 +251,44 @@ func middlewaresFor(a models.Application, allowName, basicName, headersName stri
 	attacks := a.Attacks || mode == "under_attack"
 	httpFlood := a.HTTPFlood || mode == "under_attack"
 
-	if botProtect || strings.EqualFold(a.WAFMode, "crowdsec-only") {
+	if botProtect || strings.EqualFold(a.WAFMode, "crowdsec-only") || (attacks && mode == "under_attack") {
 		mws = appendUnique(mws, "crowdsec@file")
 	}
+
+	if httpFlood {
+		if mode == "under_attack" {
+			mws = appendUnique(mws, "rate-limit-dos@file")
+		} else {
+			switch a.RateLimit {
+			case "dos":
+				mws = appendUnique(mws, "rate-limit-dos@file")
+			case "strict":
+				mws = appendUnique(mws, "rate-limit-strict@file")
+			case "off", "":
+			default:
+				mws = appendUnique(mws, "rate-limit-soft@file")
+			}
+		}
+	}
+
+	if hasAllowlist {
+		mws = appendUnique(mws, allowName+"@file")
+	}
+
+	switch strings.ToLower(a.AuthMode) {
+	case "basic":
+		if a.BasicAuthUser != "" && a.BasicAuthPass != "" && a.BasicAuthPass != "********" {
+			mws = appendUnique(mws, basicName+"@file")
+		}
+	case "authentik", "forward-auth", "sso":
+		mws = appendUnique(mws, "authentik-forward@file")
+	}
+
+	mws = appendUnique(mws, "gate-check@file")
+
 	if attacks {
 		switch mode {
 		case "under_attack":
-			mws = appendUnique(mws, "crowdsec@file")
 			mws = appendUnique(mws, "coraza-crs@file")
 		case "audit":
 			mws = appendUnique(mws, "coraza-audit@file")
@@ -262,27 +302,6 @@ func middlewaresFor(a models.Application, allowName, basicName, headersName stri
 			}
 		}
 	}
-	if httpFlood {
-		if mode == "under_attack" {
-			mws = append(mws, "rate-limit-dos@file")
-		} else {
-			switch a.RateLimit {
-			case "dos":
-				mws = append(mws, "rate-limit-dos@file")
-			case "strict":
-				mws = append(mws, "rate-limit-strict@file")
-			case "soft":
-				mws = append(mws, "rate-limit-soft@file")
-			case "off", "":
-			default:
-				mws = append(mws, "rate-limit-soft@file")
-			}
-		}
-	}
-	if a.CustomErrors {
-		mws = append(mws, "gate-errors@file")
-	}
-	mws = append(mws, "secure-headers@file")
 	return mws
 }
 
@@ -311,16 +330,6 @@ func parseCIDRs(raw string) []string {
 		p = strings.TrimSpace(p)
 		if p != "" {
 			out = append(out, p)
-		}
-	}
-	return out
-}
-
-func collectDenyCIDRs(a models.Application, groups map[string]models.IPGroup) []string {
-	var out []string
-	if a.DenyGroupID != "" {
-		if g, ok := groups[a.DenyGroupID]; ok && strings.EqualFold(g.Kind, "deny") {
-			out = append(out, parseCIDRs(g.CIDRs)...)
 		}
 	}
 	return out
@@ -433,28 +442,15 @@ http:
           - X-authentik-uid
     gate-check:
       forwardAuth:
+        # trustForwardHeader MUST stay false: with it enabled Traefik forwards
+        # client-supplied X-Forwarded-* headers, letting anyone spoof their IP
+        # and bypass deny groups, geo-block, DNSBL and ip-scoped rules.
         address: "http://gate-api:8080/internal/check"
-        trustForwardHeader: true
-    gate-geocheck:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/geo-check"
-        trustForwardHeader: true
-    gate-antibot:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/antibot-check"
-        trustForwardHeader: true
-    gate-dnsbl:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/dnsbl-check"
-        trustForwardHeader: true
-    gate-rules:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/rules-check"
-        trustForwardHeader: true
     gate-errors:
       errors:
         status:
-          - "401"
+          # 401 is intentionally absent: intercepting it would replace the
+          # basic-auth browser prompt with an HTML page.
           - "403"
           - "404"
           - "429"

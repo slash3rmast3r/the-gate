@@ -4,6 +4,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -12,7 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/overthecloud/the-gate/internal/backup"
 	"github.com/overthecloud/the-gate/internal/errorpages"
-	"github.com/overthecloud/the-gate/internal/geoip"
 	"github.com/overthecloud/the-gate/internal/notify"
 	"github.com/overthecloud/the-gate/internal/settings"
 	"github.com/overthecloud/the-gate/internal/store"
@@ -40,13 +40,17 @@ func (s *Server) putSettings(c *gin.Context) {
 }
 
 func (s *Server) backup(c *gin.Context) {
-	c.Header("Content-Type", "application/zip")
-	c.Header("Content-Disposition", `attachment; filename="`+backup.Filename()+`"`)
-	if err := backup.WriteZip(c.Writer, s.db, s.cfg.TraefikDynamicDir); err != nil {
-		c.Status(http.StatusInternalServerError)
+	// Build in memory first: streaming straight to the ResponseWriter meant a
+	// mid-archive failure left the client with a truncated ZIP under HTTP 200,
+	// because the headers had already gone out.
+	var buf bytes.Buffer
+	if err := backup.WriteZip(&buf, s.db, s.cfg.TraefikDynamicDir); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "backup failed: " + err.Error()})
 		return
 	}
 	store.AddAudit(s.db, c.GetString("user"), "backup", "control-plane", "zip")
+	c.Header("Content-Disposition", `attachment; filename="`+backup.Filename()+`"`)
+	c.Data(http.StatusOK, "application/zip", buf.Bytes())
 }
 
 func (s *Server) testNotification(c *gin.Context) {
@@ -80,7 +84,7 @@ func (s *Server) traffic(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	payload := traffic.Analyze(apps, entries, geoip.New(s.cfg.GeoIPDBPath), minutes)
+	payload := traffic.Analyze(apps, entries, s.geo, minutes)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

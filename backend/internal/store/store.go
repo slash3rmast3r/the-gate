@@ -96,8 +96,16 @@ func UpdateApplication(db *gorm.DB, a *models.Application) error {
 	return db.Save(a).Error
 }
 
+// DeleteApplication removes the application and the security rules scoped to
+// it, which would otherwise linger as unreachable rows in the rules list.
 func DeleteApplication(db *gorm.DB, id string) error {
-	return db.Delete(&models.Application{}, "id = ?", id).Error
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("scope = ? AND app_id = ?", "app", id).
+			Delete(&models.SecurityRule{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&models.Application{}, "id = ?", id).Error
+	})
 }
 
 func AddAudit(db *gorm.DB, actor, action, target, detail string) {
@@ -219,8 +227,15 @@ func DeleteSecurityRule(db *gorm.DB, id string) error {
 	return db.Delete(&models.SecurityRule{}, "id = ?", id).Error
 }
 
-func BumpSecurityRuleHit(db *gorm.DB, id string) {
-	_ = db.Model(&models.SecurityRule{}).Where("id = ?", id).UpdateColumn("hit_count", gorm.Expr("hit_count + 1")).Error
+// AddSecurityRuleHits applies a batch of buffered hits (see internal/hitcounter).
+// Counting on the request path issued one UPDATE per matched request, which let
+// an HTTP flood amplify into a write flood against Postgres.
+func AddSecurityRuleHits(db *gorm.DB, id string, n int64) {
+	if id == "" || n <= 0 {
+		return
+	}
+	_ = db.Model(&models.SecurityRule{}).Where("id = ?", id).
+		UpdateColumn("hit_count", gorm.Expr("hit_count + ?", n)).Error
 }
 
 func normalizeSecurityRule(r *models.SecurityRule) {

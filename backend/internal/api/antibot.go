@@ -9,31 +9,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/gin-gonic/gin"
 )
 
 const antibotCookie = "gate_ab"
 const antibotTTL = 24 * time.Hour
-
-// antibotCheck is Traefik forwardAuth for JS challenge (legacy endpoint).
-func (s *Server) antibotCheck(c *gin.Context) {
-	apps, _, _ := s.cache.Snapshot()
-	host := forwardedHost(c)
-	ip := clientIPFromRequest(c)
-	app := findAppForHost(apps, host)
-	if blocked, html := checkAntibot(c, app, ip, s.cfg.SessionSecret); blocked {
-		c.Header("Content-Type", "text/html; charset=utf-8")
-		c.Header("Cache-Control", "no-store")
-		c.String(http.StatusForbidden, html)
-		return
-	}
-	c.Status(http.StatusOK)
-}
 
 func issueAntibotToken(ip, secret string) string {
 	exp := time.Now().Add(antibotTTL).Unix()

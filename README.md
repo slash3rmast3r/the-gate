@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.4** |
+| **Version** | **0.5.5** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -32,9 +32,12 @@ The Gate is **not** a binary fork of SafeLine. It orchestrates open components (
 
 ```text
 Internet  →  Traefik :80 / :443
-               ├─ CrowdSec (ban + AppSec) + Coraza CRS
+               │  middleware order (outermost first):
+               ├─ secure-headers → gate-errors   (cover blocked responses too)
+               ├─ CrowdSec ban → rate-limit      (cheapest rejections first)
+               ├─ IP allowlist → basic / SSO auth
                ├─ gate-check (deny / geo / antibot / DNSBL / rules)
-               ├─ rate-limit / auth
+               ├─ Coraza CRS (WAF, most expensive, last)
                └─ your upstreams
 
 Admin UI  →  https://<host>:9444   (gate-ui → gate-api → Postgres)
@@ -123,6 +126,8 @@ Copy from [`.env.example`](./.env.example). Never commit a real `.env`.
 | `GATE_ADMIN_USER` / `GATE_ADMIN_PASSWORD` | Local login (password re-synced from env on API start) |
 | `GATE_ADMIN_USERS` | Comma list of admin usernames/emails (OIDC); others get **viewer** |
 | `GATE_SESSION_SECRET` | Session cookie secret (`Secure` + `SameSite=Strict`) |
+| `GATE_TRUSTED_PROXIES` | CIDRs/IPs allowed to set forwarded client-IP headers (default: compose network). **Widening this lets those sources declare any client IP.** |
+| `GATE_REAL_IP_HEADER` | Vendor header with the real client IP (e.g. `Cf-Connecting-Ip`), honoured **only** from `GATE_TRUSTED_PROXIES`. Empty = off |
 | `GATE_AUTH_MODE` | `local` \| `oidc` \| `both` |
 | `GATE_OIDC_*` | Authentik/OIDC for admin UI |
 | `AUTHENTIK_FORWARD_URL` | Outpost URL for app SSO |
@@ -148,6 +153,8 @@ There are **two** backup paths:
 `the-gate-backup-YYYYMMDD-HHMMSS.zip` to your browser.
 
 Contents: applications, settings (redacted), IP groups, recent audit, Traefik dynamic YAML.  
+`middlewares.yml` is deliberately excluded — it carries the CrowdSec bouncer key
+in clear text and is regenerated from `.env` on every boot.  
 Good for config export; **not** a full disaster-recovery image.
 
 ### 2) Script — full host backup (recommended for DR)
@@ -190,13 +197,17 @@ Updates are **layered**. Do not use `:latest` on Traefik/CrowdSec/Postgres in pr
 | **C — Plugins** | CrowdSec bouncer + Coraza WASM | Versions in `traefik/traefik.yml` |
 | **D — Product** | gate-api / gate-ui | `git pull` + `compose build` or GHCR tags |
 
-**CrowdSec Hub from UI** needs Docker socket (elevated trust):
+**CrowdSec Hub from UI** needs the Docker socket (elevated trust). Since 0.5.5
+the default `gate-api` image runs unprivileged and ships no `docker-cli`, so the
+override also switches the build to the `hub-update` target (which runs as root
+by design):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.hub-update.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.hub-update.yml up -d --build
 ```
 
-Leave this disabled on shared / untrusted hosts.
+Socket access is equivalent to host root — leave this disabled on shared or
+untrusted hosts. CRS updates do **not** need it.
 
 ### “Break-free” upgrade guidance
 
@@ -220,11 +231,71 @@ Components are **coupled**. Safe vs risky:
 - `crowdsecurity/crowdsec:v1.7.8` (1.8.x deferred — AppSec/plugin retest; bot detection needs 1.8 + plugin 1.8)
 - `postgres:16-alpine`, `nginx:1.30.9-alpine` (patched through CVE-2026-141128 and related 1.30.9 CVEs; do not use 1.27.x)
 - OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.25.3` LTS** (`.conf` + `.data`/`.map`; `v4.32.0` deferred for FP soak)
-- Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line
-- Product images report version **0.5.4** (`/api/version`, Dashboard)
+- Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
+- Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
+- Product images report version **0.5.5** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What’s new in 0.5.5 — security and reliability pass
+
+**Breaking / action required**
+
+- **Trusted proxies are now explicit.** `gate-check` no longer sets
+  `trustForwardHeader`, and the API only believes forwarded client-IP headers
+  from `GATE_TRUSTED_PROXIES` (defaults to the compose network). Previously a
+  client could send `X-Real-Ip` and bypass deny groups, geo-blocking, DNSBL and
+  ip-scoped rules. Behind a CDN, set `GATE_TRUSTED_PROXIES` **and**
+  `GATE_REAL_IP_HEADER` (e.g. `Cf-Connecting-Ip`).
+- **Admin-UI certificate is generated on first start** into
+  `./data/gate-ui/certs` instead of being baked into the image, so deployments
+  no longer share the private key published with the GHCR tag. The browser will
+  warn once more about a new self-signed cert.
+- **`gate-api` runs unprivileged and without `docker-cli`.** The CrowdSec Hub
+  button now requires the `hub-update` image target, which
+  `docker-compose.hub-update.yml` selects automatically.
+- **Error pages: 401 is no longer intercepted**, otherwise the basic-auth
+  browser prompt would be replaced by an HTML page. 403 and 429 now *are*
+  covered (they were not before).
+- Backups no longer contain `middlewares.yml` (it held the CrowdSec bouncer key
+  in clear text and is rebuilt from `.env` on every boot).
+
+**Fixes**
+
+- Middleware order reworked: `secure-headers` and `gate-errors` are outermost,
+  CrowdSec and rate limiting run before the control-plane forwardAuth, and the
+  WAF runs last. Blocked responses now carry security headers and branded error
+  pages, and banned IPs no longer cost a round-trip into `gate-api`.
+- Geo-blocking opened (and never closed) the MaxMind database on every request —
+  a file-descriptor leak. The resolver is now opened once.
+- Security-rule hit counters are buffered and flushed every 15s instead of one
+  `UPDATE` per matched request; regexes are compiled once and cached.
+- DNSBL verdicts are cached (5–10 min) instead of one DNS lookup, plus a
+  settings read, per request.
+- `PUT /api/ip-groups/:id` withdrew the group's CrowdSec bans *before*
+  validating the payload, leaving IPs unblocked when the request was rejected.
+- Import and update now run the same validation as create (upstream scheme,
+  enums, path prefix); deleting an application also deletes its security rules.
+- `POST /api/backup` builds the archive before sending headers, so a failure
+  returns a JSON error instead of a truncated ZIP under HTTP 200.
+- HTTP server timeouts (`ReadHeaderTimeout`) and graceful shutdown.
+- Expired login lockouts are pruned; the lockout key is no longer spoofable.
+- `bootstrap.sh` / `bootstrap.ps1` no longer reuse one password for both the
+  admin UI and Postgres.
+
+**Maintenance**
+
+- Frontend: `react-router-dom` 7 (fixes open-redirect, constructor-injection
+  and ReDoS advisories), Vite 8, TypeScript 7 — `npm audit` reports 0
+  vulnerabilities. A `package-lock.json` is now committed and CI uses `npm ci`.
+- `npm run build` runs `tsc --noEmit` first, so type errors fail the build.
+- CI adds `govulncheck`, `go test -race`, `npm audit` and a typecheck step.
+- Admin UI serves CSP, `X-Frame-Options`, `Referrer-Policy` and related headers.
+- Removed the superseded `/internal/{geo,rules,antibot,dnsbl}-check` endpoints
+  and their middlewares; `gate-check` has covered all of them since 0.5.0.
+- New tests cover client-IP resolution, deny-group matching, rule operators,
+  antibot tokens, application validation and the middleware order.
 
 ### What’s new in 0.5.4
 
@@ -363,6 +434,8 @@ renovate.json                 # dependency updates
 5. Geo-block needs GeoLite2 under `./data/geoip` (see `GATE_GEOIP_DB`).
 6. After deploy with RBAC, **re-login** so sessions carry `role`. OIDC non-admins need `GATE_ADMIN_USERS` to write.
 7. Prefer host logrotate for Traefik `access.log` / `traefik.log` (retention does not truncate live files).
+8. Do not widen `GATE_TRUSTED_PROXIES` beyond real proxies: every source listed there can declare an arbitrary client IP and thereby bypass deny groups, geo-blocking, DNSBL and ip-scoped rules.
+9. Custom error pages cover 403/404/429/5xx. 401 is intentionally left untouched so basic-auth prompts keep working.
 8. Never commit secrets; see [`SECURITY.md`](./SECURITY.md).
 
 ---

@@ -8,5 +8,13 @@
 
 services:
   gate-api:
+    # The Hub button shells out to `docker exec`, which the default image no
+    # longer ships (it has no docker-cli and runs unprivileged).
+    build:
+      target: hub-update
+    # Socket access needs root inside the container.
+    environment:
+      GATE_UID: "0"
+      GATE_GID: "0"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro

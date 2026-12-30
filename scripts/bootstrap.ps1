@@ -10,14 +10,17 @@ function New-Hex([int]$Bytes) {
 
 if (-not (Test-Path .env)) {
   Copy-Item .env.example .env
+  # Distinct secret per purpose: reusing one value meant the admin UI login
+  # and the database shared a password.
   $key = New-Hex 32
   $secret = New-Hex 32
-  $pass = New-Hex 16
+  $adminPass = New-Hex 16
+  $dbPass = New-Hex 16
   (Get-Content .env) `
-    -replace "GATE_ADMIN_PASSWORD=.*", "GATE_ADMIN_PASSWORD=$pass" `
+    -replace "GATE_ADMIN_PASSWORD=.*", "GATE_ADMIN_PASSWORD=$adminPass" `
     -replace "GATE_SESSION_SECRET=.*", "GATE_SESSION_SECRET=$secret" `
     -replace "BOUNCER_KEY_TRAEFIK=.*", "BOUNCER_KEY_TRAEFIK=$key" `
-    -replace "POSTGRES_PASSWORD=.*", "POSTGRES_PASSWORD=$pass" |
+    -replace "POSTGRES_PASSWORD=.*", "POSTGRES_PASSWORD=$dbPass" |
     Set-Content .env -Encoding UTF8
   Write-Host "Created .env with generated secrets. Edit ACME_EMAIL / DOMAIN before going live."
 }

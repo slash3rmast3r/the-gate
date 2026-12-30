@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/overthecloud/the-gate/internal/models"
@@ -20,10 +21,11 @@ func WriteZip(w io.Writer, db *gorm.DB, traefikDynamicDir string) error {
 
 	stamp := time.Now().UTC().Format("20060102-150405")
 	meta := map[string]any{
-		"product":   "The Gate",
-		"created":   time.Now().UTC().Format(time.RFC3339),
-		"note":      "Control-plane backup (apps, settings, IP groups, audit, traefik dynamic). Full DR: use scripts/backup.sh",
-		"stamp":     stamp,
+		"product":  "The Gate",
+		"created":  time.Now().UTC().Format(time.RFC3339),
+		"note":     "Control-plane backup (apps, settings, IP groups, audit, traefik dynamic). Full DR: use scripts/backup.sh",
+		"excludes": "middlewares.yml (contains the CrowdSec bouncer key; rebuilt from .env on boot)",
+		"stamp":    stamp,
 	}
 	if err := writeJSON(zw, "meta.json", meta); err != nil {
 		return err
@@ -59,11 +61,27 @@ func WriteZip(w io.Writer, db *gorm.DB, traefikDynamicDir string) error {
 			if err != nil || info == nil || info.IsDir() {
 				return nil
 			}
+			if isSensitiveDynamicFile(info.Name()) {
+				return nil
+			}
 			rel, _ := filepath.Rel(traefikDynamicDir, path)
 			return writeFile(zw, filepath.ToSlash(filepath.Join("traefik-dynamic", rel)), path)
 		})
 	}
 	return nil
+}
+
+// isSensitiveDynamicFile keeps rendered secrets out of the downloadable backup.
+// middlewares.yml carries the CrowdSec bouncer API key in clear text; it is
+// regenerated from .env on every boot, so excluding it costs nothing.
+// Per-app files are kept: they hold bcrypt hashes rather than plaintext, and
+// they are the actual value of a config export.
+func isSensitiveDynamicFile(name string) bool {
+	switch name {
+	case "middlewares.yml", "middlewares.yaml":
+		return true
+	}
+	return strings.HasSuffix(name, ".bak")
 }
 
 func listApps(db *gorm.DB) ([]models.Application, error) {

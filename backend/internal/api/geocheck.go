@@ -3,12 +3,7 @@
 
 package api
 
-import (
-	"net/http"
-	"strings"
-
-	"github.com/gin-gonic/gin"
-)
+import "strings"
 
 func parseCountryCodes(raw string) []string {
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
@@ -25,18 +20,4 @@ func parseCountryCodes(raw string) []string {
 		out = append(out, p)
 	}
 	return out
-}
-
-// geoCheck is called by Traefik forwardAuth for country blocking (legacy endpoint).
-func (s *Server) geoCheck(c *gin.Context) {
-	apps, _, _ := s.cache.Snapshot()
-	host := forwardedHost(c)
-	ip := clientIPFromRequest(c)
-	app := findAppForHost(apps, host)
-	if blocked, msg := checkGeoBlock(ip, app, s.cfg.GeoIPDBPath); blocked {
-		c.Header("Content-Type", "text/plain")
-		c.String(http.StatusForbidden, msg)
-		return
-	}
-	c.Status(http.StatusOK)
 }

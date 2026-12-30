@@ -5,14 +5,18 @@ cd "$ROOT"
 
 if [[ ! -f .env ]]; then
   cp .env.example .env
+  # Distinct secret per purpose: reusing one value meant the admin UI login
+  # and the database shared a password.
   KEY="$(openssl rand -hex 32)"
   SECRET="$(openssl rand -hex 32)"
-  PASS="$(openssl rand -hex 16)"
-  sed -i.bak "s/GATE_ADMIN_PASSWORD=.*/GATE_ADMIN_PASSWORD=${PASS}/" .env
+  ADMIN_PASS="$(openssl rand -hex 16)"
+  DB_PASS="$(openssl rand -hex 16)"
+  sed -i.bak "s/GATE_ADMIN_PASSWORD=.*/GATE_ADMIN_PASSWORD=${ADMIN_PASS}/" .env
   sed -i.bak "s/GATE_SESSION_SECRET=.*/GATE_SESSION_SECRET=${SECRET}/" .env
   sed -i.bak "s/BOUNCER_KEY_TRAEFIK=.*/BOUNCER_KEY_TRAEFIK=${KEY}/" .env
-  sed -i.bak "s/POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=${PASS}/" .env
+  sed -i.bak "s/POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=${DB_PASS}/" .env
   rm -f .env.bak
+  chmod 600 .env 2>/dev/null || true
   echo "Created .env with generated secrets. Edit ACME_EMAIL / DOMAIN before going live."
 fi
 

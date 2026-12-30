@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -9,18 +11,18 @@ import (
 )
 
 type Config struct {
-	Listen            string
-	DBURL             string
-	AdminUser         string
-	AdminPassword     string
-	SessionSecret     string
-	TraefikDynamicDir string
-	BouncerKey        string
-	CrowdsecLAPI             string
-	CrowdsecLAPIKey          string // bouncer/API key for reading decisions
-	CrowdsecMachineID        string // watcher login for write ops (delete/add)
-	CrowdsecMachinePassword  string
-	CrowdsecCredentialsFile  string // local_api_credentials.yaml path
+	Listen                  string
+	DBURL                   string
+	AdminUser               string
+	AdminPassword           string
+	SessionSecret           string
+	TraefikDynamicDir       string
+	BouncerKey              string
+	CrowdsecLAPI            string
+	CrowdsecLAPIKey         string // bouncer/API key for reading decisions
+	CrowdsecMachineID       string // watcher login for write ops (delete/add)
+	CrowdsecMachinePassword string
+	CrowdsecCredentialsFile string // local_api_credentials.yaml path
 
 	// Authentik / OIDC for Gate admin UI
 	AuthMode         string // local | oidc | both
@@ -41,8 +43,16 @@ type Config struct {
 	LogDir                string // Traefik access/error logs
 	ErrorPagesDir         string
 	GeoIPDBPath           string
-	ACMEStoragePath       string // Traefik acme.json
+	ACMEStoragePath       string   // Traefik acme.json
 	AdminUsers            []string // GATE_ADMIN_USERS comma list; OIDC admin role
+
+	// TrustedProxies lists CIDRs allowed to set forwarded client-IP headers.
+	// Everything else is treated as a potentially hostile client: the peer
+	// address wins over any X-Forwarded-* value it sends.
+	TrustedProxies []string
+	// RealIPHeader is only honoured when the request reaches us through a
+	// trusted proxy (e.g. "Cf-Connecting-Ip" behind Cloudflare). Empty = off.
+	RealIPHeader string
 }
 
 func FromEnv() Config {
@@ -79,35 +89,100 @@ func FromEnv() Config {
 		hours = 24
 	}
 	return Config{
-		Listen:                getenv("GATE_LISTEN", ":8080"),
-		DBURL:                 dbURL,
-		AdminUser:             adminUser,
-		AdminUsers:            parseAdminUsers(os.Getenv("GATE_ADMIN_USERS"), adminUser),
-		AdminPassword:         mustEnv("GATE_ADMIN_PASSWORD"),
-		SessionSecret:         mustEnv("GATE_SESSION_SECRET"),
-		TraefikDynamicDir:     getenv("GATE_TRAEFIK_DYNAMIC_DIR", "/traefik-dynamic"),
-		BouncerKey:            bouncer,
+		Listen:                  getenv("GATE_LISTEN", ":8080"),
+		DBURL:                   dbURL,
+		AdminUser:               adminUser,
+		AdminUsers:              parseAdminUsers(os.Getenv("GATE_ADMIN_USERS"), adminUser),
+		AdminPassword:           mustEnv("GATE_ADMIN_PASSWORD"),
+		SessionSecret:           mustEnv("GATE_SESSION_SECRET"),
+		TraefikDynamicDir:       getenv("GATE_TRAEFIK_DYNAMIC_DIR", "/traefik-dynamic"),
+		BouncerKey:              bouncer,
 		CrowdsecLAPI:            getenv("CROWDSEC_LAPI", "http://crowdsec:8080"),
 		CrowdsecLAPIKey:         lapiKey,
 		CrowdsecMachineID:       getenv("CROWDSEC_MACHINE_ID", ""),
 		CrowdsecMachinePassword: getenv("CROWDSEC_MACHINE_PASSWORD", ""),
 		CrowdsecCredentialsFile: getenv("GATE_CROWDSEC_CREDENTIALS", "/crowdsec/local_api_credentials.yaml"),
-		AuthMode:              authMode,
-		OIDCIssuer:            getenv("GATE_OIDC_ISSUER", ""),
-		OIDCClientID:          getenv("GATE_OIDC_CLIENT_ID", ""),
-		OIDCClientSecret:      getenv("GATE_OIDC_CLIENT_SECRET", ""),
-		OIDCRedirectURL:       getenv("GATE_OIDC_REDIRECT_URL", ""),
-		AuthentikForwardURL:   getenv("AUTHENTIK_FORWARD_URL", "http://authentik-server:9000/outpost.goauthentik.io/auth/traefik"),
-		CorazaDir:             getenv("GATE_CORAZA_DIR", "/coraza"),
-		CrowdsecContainer:     getenv("GATE_CROWDSEC_CONTAINER", "gate-crowdsec"),
-		AutoUpdateProtections: getenv("GATE_AUTO_UPDATE_PROTECTIONS", "false") == "true",
-		AutoUpdateHours:       hours,
-		PublicBaseURL:         strings.TrimRight(getenv("GATE_PUBLIC_URL", ""), "/"),
-		LogDir:                getenv("GATE_LOG_DIR", "/var/log/traefik"),
-		ErrorPagesDir:         getenv("GATE_ERRORPAGES_DIR", "/errorpages"),
-		GeoIPDBPath:           getenv("GATE_GEOIP_DB", ""),
-		ACMEStoragePath:       getenv("GATE_ACME_STORAGE", "/letsencrypt/acme.json"),
+		AuthMode:                authMode,
+		OIDCIssuer:              getenv("GATE_OIDC_ISSUER", ""),
+		OIDCClientID:            getenv("GATE_OIDC_CLIENT_ID", ""),
+		OIDCClientSecret:        getenv("GATE_OIDC_CLIENT_SECRET", ""),
+		OIDCRedirectURL:         getenv("GATE_OIDC_REDIRECT_URL", ""),
+		AuthentikForwardURL:     getenv("AUTHENTIK_FORWARD_URL", "http://authentik-server:9000/outpost.goauthentik.io/auth/traefik"),
+		CorazaDir:               getenv("GATE_CORAZA_DIR", "/coraza"),
+		CrowdsecContainer:       getenv("GATE_CROWDSEC_CONTAINER", "gate-crowdsec"),
+		AutoUpdateProtections:   getenv("GATE_AUTO_UPDATE_PROTECTIONS", "false") == "true",
+		AutoUpdateHours:         hours,
+		PublicBaseURL:           strings.TrimRight(getenv("GATE_PUBLIC_URL", ""), "/"),
+		LogDir:                  getenv("GATE_LOG_DIR", "/var/log/traefik"),
+		ErrorPagesDir:           getenv("GATE_ERRORPAGES_DIR", "/errorpages"),
+		GeoIPDBPath:             getenv("GATE_GEOIP_DB", ""),
+		ACMEStoragePath:         getenv("GATE_ACME_STORAGE", "/letsencrypt/acme.json"),
+		TrustedProxies:          parseCIDRList(os.Getenv("GATE_TRUSTED_PROXIES")),
+		RealIPHeader:            http.CanonicalHeaderKey(strings.TrimSpace(os.Getenv("GATE_REAL_IP_HEADER"))),
 	}
+}
+
+// parseCIDRList accepts CIDRs and bare IPs; invalid entries are dropped with a
+// warning instead of failing the boot (a bad entry must never widen trust).
+func parseCIDRList(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == ';' || r == '\n' || r == '\t' || r == '\r'
+	})
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if !strings.Contains(p, "/") {
+			if ip := net.ParseIP(p); ip != nil {
+				if ip.To4() != nil {
+					p += "/32"
+				} else {
+					p += "/128"
+				}
+			} else {
+				fmt.Fprintf(os.Stderr, "GATE_TRUSTED_PROXIES: ignoring invalid entry %q\n", p)
+				continue
+			}
+		}
+		if _, _, err := net.ParseCIDR(p); err != nil {
+			fmt.Fprintf(os.Stderr, "GATE_TRUSTED_PROXIES: ignoring invalid entry %q\n", p)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// TrustedProxyNets parses TrustedProxies once for request-time checks.
+// It accepts bare IPs as well as CIDRs so a Config built programmatically
+// behaves the same as one parsed from the environment; invalid entries are
+// dropped rather than widening trust.
+func (c Config) TrustedProxyNets() []*net.IPNet {
+	nets := make([]*net.IPNet, 0, len(c.TrustedProxies))
+	for _, entry := range c.TrustedProxies {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if !strings.Contains(entry, "/") {
+			ip := net.ParseIP(entry)
+			if ip == nil {
+				continue
+			}
+			bits := 128
+			if ip.To4() != nil {
+				bits = 32
+			}
+			nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			continue
+		}
+		if _, n, err := net.ParseCIDR(entry); err == nil {
+			nets = append(nets, n)
+		}
+	}
+	return nets
 }
 
 func getenv(k, def string) string {

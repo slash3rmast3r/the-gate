@@ -5,9 +5,10 @@ package api
 
 import (
 	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -15,11 +16,13 @@ import (
 	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/overthecloud/the-gate/internal/applogs"
 	"github.com/overthecloud/the-gate/internal/appcache"
+	"github.com/overthecloud/the-gate/internal/applogs"
 	"github.com/overthecloud/the-gate/internal/authz"
 	"github.com/overthecloud/the-gate/internal/config"
 	"github.com/overthecloud/the-gate/internal/crowdsec"
+	"github.com/overthecloud/the-gate/internal/geoip"
+	"github.com/overthecloud/the-gate/internal/hitcounter"
 	"github.com/overthecloud/the-gate/internal/models"
 	"github.com/overthecloud/the-gate/internal/notify"
 	"github.com/overthecloud/the-gate/internal/protections"
@@ -39,6 +42,12 @@ type Server struct {
 	oidc   *authz.OIDC
 	logs   *applogs.Reader
 	cache  *appcache.Cache
+	// geo is opened once: geoip2.Open mmaps the database, so building a
+	// resolver per request leaked a file descriptor on every hit.
+	geo         *geoip.Resolver
+	trustedNets []*net.IPNet
+	hits        *hitcounter.Counter
+	dnsbl       *dnsblCache
 
 	trafficMu    sync.Mutex
 	trafficCache trafficCacheEntry
@@ -72,18 +81,29 @@ func newCrowdSecClient(cfg config.Config) *crowdsec.Client {
 func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	s := &Server{
-		cfg:    cfg,
-		db:     db,
-		syncer: syncer,
-		cs:     newCrowdSecClient(cfg),
-		bf:     authz.NewBruteForce(db, 5, 15*time.Minute, 15*time.Minute),
-		oidc:   authz.NewOIDC(cfg),
-		logs:   applogs.New(cfg.LogDir),
-		cache:  appcache.New(),
+		cfg:         cfg,
+		db:          db,
+		syncer:      syncer,
+		cs:          newCrowdSecClient(cfg),
+		bf:          authz.NewBruteForce(db, 5, 15*time.Minute, 15*time.Minute),
+		oidc:        authz.NewOIDC(cfg),
+		logs:        applogs.New(cfg.LogDir),
+		cache:       appcache.New(),
+		geo:         geoip.New(cfg.GeoIPDBPath),
+		trustedNets: cfg.TrustedProxyNets(),
+		hits:        hitcounter.New(),
+		dnsbl:       newDNSBLCache(),
 	}
 	_ = s.cache.Refresh(db)
 	r := gin.New()
 	r.Use(gin.Recovery(), gin.Logger())
+
+	// Only declared proxies may set forwarded client-IP headers; with an empty
+	// list gin falls back to the peer address instead of trusting everyone.
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Printf("trusted proxies: %v — falling back to peer address", err)
+		_ = r.SetTrustedProxies(nil)
+	}
 
 	storeCookie := cookie.NewStore([]byte(cfg.SessionSecret))
 	storeCookie.Options(sessions.Options{
@@ -108,17 +128,11 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 		})
 	})
 	r.GET("/api/auth/options", s.authOptions)
-	// Internal Traefik forwardAuth (docker network only; gate-api is not published)
+	// Internal Traefik forwardAuth (docker network only; gate-api is not published).
+	// Single unified entry — the former per-feature endpoints (geo/rules/antibot/
+	// dnsbl) were superseded by /internal/check and have been removed.
 	r.GET("/internal/check", s.edgeCheck)
 	r.HEAD("/internal/check", s.edgeCheck)
-	r.GET("/internal/geo-check", s.geoCheck)
-	r.HEAD("/internal/geo-check", s.geoCheck)
-	r.GET("/internal/rules-check", s.rulesCheck)
-	r.HEAD("/internal/rules-check", s.rulesCheck)
-	r.GET("/internal/antibot-check", s.antibotCheck)
-	r.HEAD("/internal/antibot-check", s.antibotCheck)
-	r.GET("/internal/dnsbl-check", s.dnsblCheck)
-	r.HEAD("/internal/dnsbl-check", s.dnsblCheck)
 
 	r.POST("/api/login", s.login)
 	r.POST("/api/logout", s.logout)
@@ -175,7 +189,19 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 	go s.autoUpdateLoop()
 	go s.retentionLoop()
 	go s.badBehaviorLoop()
+	go s.hitFlushLoop()
 	return r
+}
+
+// hitFlushLoop persists buffered security-rule hit counters.
+func (s *Server) hitFlushLoop() {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for range t.C {
+		for id, n := range s.hits.Drain() {
+			store.AddSecurityRuleHits(s.db, id, n)
+		}
+	}
 }
 
 func (s *Server) autoUpdateLoop() {
@@ -217,6 +243,9 @@ func (s *Server) retentionLoop() {
 		ops := settings.LoadOps(s.db)
 		_, _ = retention.PruneLogs(s.cfg.LogDir, ops.LogRetentionDays)
 		_, _ = retention.PruneAudit(s.db, ops.LogRetentionDays)
+		// Expired login lockouts are unbounded growth otherwise: every
+		// distinct client IP that fails a login leaves a row behind.
+		_, _ = retention.PruneLoginLockouts(s.db)
 		<-t.C
 	}
 }
@@ -422,20 +451,9 @@ func (s *Server) createApp(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
 		return
 	}
-	if a.Name == "" || a.Host == "" || a.UpstreamURL == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "name, host, upstream_url required"})
+	if err := validateApplication(&a); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
-	}
-	if !strings.HasPrefix(a.UpstreamURL, "http://") && !strings.HasPrefix(a.UpstreamURL, "https://") {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "upstream_url must start with http:// or https://"})
-		return
-	}
-	if strings.EqualFold(a.AuthMode, "basic") && (a.BasicAuthUser == "" || a.BasicAuthPass == "") {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "basic auth requires user and password"})
-		return
-	}
-	if a.AuthMode == "" {
-		a.AuthMode = "none"
 	}
 	if err := store.CreateApplication(s.db, &a); err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
@@ -490,8 +508,8 @@ func (s *Server) updateApp(c *gin.Context) {
 	if body.BasicAuthPass != "" && body.BasicAuthPass != "********" {
 		existing.BasicAuthPass = body.BasicAuthPass
 	}
-	if strings.EqualFold(existing.AuthMode, "basic") && (existing.BasicAuthUser == "" || existing.BasicAuthPass == "") {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "basic auth requires user and password"})
+	if err := validateApplication(existing); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	if err := store.UpdateApplication(s.db, existing); err != nil {
@@ -655,16 +673,14 @@ func (s *Server) importApps(c *gin.Context) {
 	created := 0
 	var skipped []gin.H
 	for _, src := range apps {
-		if src.Name == "" || src.Host == "" || src.UpstreamURL == "" {
-			reason := "missing name, host, or upstream_url"
-			if src.Name != "" || src.Host != "" {
-				reason = "missing required fields"
-			}
-			skipped = append(skipped, gin.H{"name": src.Name, "host": src.Host, "reason": reason})
-			continue
-		}
 		a := src.Application
 		a.ID = uuid.Nil
+		// Same validation as create/update: an import must not be able to
+		// store an application the other endpoints would have rejected.
+		if err := validateApplication(&a); err != nil {
+			skipped = append(skipped, gin.H{"name": src.Name, "host": src.Host, "reason": err.Error()})
+			continue
+		}
 		if src.HTTPFlood != nil {
 			a.HTTPFlood = *src.HTTPFlood
 		}

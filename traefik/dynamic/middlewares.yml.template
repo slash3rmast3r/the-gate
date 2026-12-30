@@ -47,35 +47,23 @@ http:
           - X-authentik-name
           - X-authentik-uid
 
+    # Unified edge check (deny groups / geo / antibot / DNSBL / security rules).
+    # The former per-feature endpoints (gate-geocheck, gate-antibot, gate-dnsbl,
+    # gate-rules) were superseded by this one and have been removed.
+    #
+    # trustForwardHeader MUST stay false (i.e. absent): when enabled, Traefik
+    # passes the client's own X-Forwarded-* headers through to the auth request,
+    # which would let anyone spoof their source IP and bypass deny groups,
+    # geo-blocking, DNSBL and ip-scoped security rules.
     gate-check:
       forwardAuth:
         address: "http://gate-api:8080/internal/check"
-        trustForwardHeader: true
-
-    gate-geocheck:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/geo-check"
-        trustForwardHeader: true
-
-    gate-antibot:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/antibot-check"
-        trustForwardHeader: true
-
-    gate-dnsbl:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/dnsbl-check"
-        trustForwardHeader: true
-
-    gate-rules:
-      forwardAuth:
-        address: "http://gate-api:8080/internal/rules-check"
-        trustForwardHeader: true
 
     gate-errors:
       errors:
         status:
-          - "401"
+          # 401 is intentionally not intercepted: replacing it with an HTML
+          # page would suppress the basic-auth prompt in the browser.
           - "403"
           - "404"
           - "429"

@@ -43,3 +43,13 @@ func PruneAudit(db *gorm.DB, days int) (int64, error) {
 	res := db.Where("created_at < ?", cutoff).Delete(&models.AuditEntry{})
 	return res.RowsAffected, res.Error
 }
+
+// PruneLoginLockouts drops lockout rows that are no longer in force. Each
+// failed login from a new client IP creates a row, so without this the table
+// grows without bound.
+func PruneLoginLockouts(db *gorm.DB) (int64, error) {
+	cutoff := time.Now().Add(-24 * time.Hour)
+	res := db.Where("locked_until < ? AND updated_at < ?", time.Now(), cutoff).
+		Delete(&models.LoginLockout{})
+	return res.RowsAffected, res.Error
+}

@@ -4,8 +4,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/overthecloud/the-gate/internal/api"
 	"github.com/overthecloud/the-gate/internal/config"
@@ -46,9 +52,38 @@ func main() {
 	}
 
 	r := api.NewRouter(cfg, db, syncer)
-	log.Printf("The Gate API listening on %s (auth_mode=%s oidc=%v)", cfg.Listen, cfg.AuthMode, cfg.OIDCEnabled())
-	if err := r.Run(cfg.Listen); err != nil {
-		log.Println(err)
-		os.Exit(1)
+	log.Printf("The Gate API listening on %s (auth_mode=%s oidc=%v trusted_proxies=%v)",
+		cfg.Listen, cfg.AuthMode, cfg.OIDCEnabled(), cfg.TrustedProxies)
+
+	// Explicit timeouts: gin's Run() uses a bare ListenAndServe with none, so a
+	// slow-header client could hold connections open indefinitely. WriteTimeout
+	// stays unset because /api/backup streams a ZIP and the CRS update can run
+	// for minutes; ReadHeaderTimeout is what actually stops Slowloris.
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           r,
+		ReadHeaderTimeout: 15 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Println(err)
+			os.Exit(1)
+		}
+	}()
+
+	// Graceful shutdown so in-flight Traefik forwardAuth calls and backup
+	// downloads are not cut off mid-response on redeploy.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+	log.Println("shutting down")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("shutdown: %v", err)
 	}
 }

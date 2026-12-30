@@ -66,21 +66,24 @@ func (s *Server) updateIPGroup(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
-	if strings.EqualFold(g.Kind, "deny") {
-		_ = s.syncDenyGroup(*g, false)
-	}
 	var body models.IPGroup
 	if err := c.BindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
 		return
 	}
+	previous := *g
 	g.Name = body.Name
 	g.Kind = body.Kind
 	g.CIDRs = body.CIDRs
 	g.Notes = body.Notes
+	// Validate before touching CrowdSec: the old code withdrew the group's bans
+	// first, so a rejected payload left the IPs unblocked with no way back.
 	if err := validateIPGroup(*g); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	if strings.EqualFold(previous.Kind, "deny") {
+		_ = s.syncDenyGroup(previous, false)
 	}
 	if err := store.UpdateIPGroup(s.db, g); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
