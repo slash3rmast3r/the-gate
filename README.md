@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.6** |
+| **Version** | **0.5.7** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -267,15 +267,42 @@ Components are **coupled**. Safe vs risky:
 **Current pins (see compose / `traefik.yml`):**
 
 - `traefik:v3.8.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.8.5** / `coraza-http-wasm-traefik` **v0.3.0** (WASM `settings.mounts: [/etc/coraza]`)
-- `crowdsecurity/crowdsec:v1.7.8` (1.8.x deferred — AppSec/plugin retest; bot detection needs 1.8 + plugin 1.8)
+- `crowdsecurity/crowdsec:v1.8.3` (paired with bouncer plugin 1.8.5, which is what the bot-detection path required)
 - `postgres:16-alpine`, `nginx:1.30.9-alpine` (patched through CVE-2026-141128 and related 1.30.9 CVEs; do not use 1.27.x)
-- OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.25.3` LTS** (`.conf` + `.data`/`.map`; `v4.32.0` deferred for FP soak)
+- OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.32.0`** (`.conf` + `.data`/`.map`)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.5.6** (`/api/version`, Dashboard)
+- Product images report version **0.5.7** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.5.7 - WAF rules, CrowdSec 1.8, alias headers
+
+**Security**
+
+- **OWASP CRS `v4.25.3` → `v4.32.0`.** Not the false-positive soak it was
+  deferred for: 4.32.0 carries four advisories where padding pushes a rule past
+  the PCRE match limit, so the rule stops matching and the request goes through
+  — a WAF bypass, not a performance issue.
+
+  | Advisory | Rules |
+  |---|---|
+  | GHSA-xf3w-pvhr-9rj8 | Unix/Windows command prefixes (932125, 932220, 932230-932239, 932250, 932260, 932340-932380) |
+  | GHSA-4j35-h5q6-mfc4 | SQLi start-of-rule quantifiers (942330, 942360-942362) |
+  | GHSA-c45g-2f24-mj29 | HTML tag prefix (941160) |
+  | GHSA-xx7v-85hc-25x7 | Template tag (934200) |
+
+- **`aliasHeadersStrategy: delete` on both entrypoints.** Traefik 3.8 started
+  warning that a header aliasing one it manages (`X_Forwarded_For` for
+  `X-Forwarded-For`) is forwarded untouched under the default `keep`. Backends
+  that derive variable names from header names — CGI, WSGI, PHP, nginx, which is
+  what The Gate fronts — read the alias as the real header, letting a client
+  spoof what the edge decided. This closes the GHSA-x677 / GHSA-rf44 class at
+  the entrypoint instead of relying on each backend.
+
+- **CrowdSec `v1.7.8` → `v1.8.3`**, now that the bouncer plugin is on 1.8.5.
+  The two were coupled: the bot-detection path needs both.
 
 ### What's new in 0.5.6 - Traefik off a dead-end branch
 

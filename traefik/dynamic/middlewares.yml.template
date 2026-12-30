@@ -39,7 +39,12 @@ http:
     authentik-forward:
       forwardAuth:
         address: "${AUTHENTIK_FORWARD_URL}"
+        # Deliberately true here: Authentik builds its redirect from the
+        # forwarded headers, unlike gate-check below.
         trustForwardHeader: true
+        # Same unbounded-read exposure as gate-check (GHSA-fw45); Authentik
+        # replies with headers and a redirect, never a large body.
+        maxResponseBodySize: 65536
         authResponseHeaders:
           - X-authentik-username
           - X-authentik-groups
@@ -51,13 +56,30 @@ http:
     # The former per-feature endpoints (gate-geocheck, gate-antibot, gate-dnsbl,
     # gate-rules) were superseded by this one and have been removed.
     #
-    # trustForwardHeader MUST stay false (i.e. absent): when enabled, Traefik
-    # passes the client's own X-Forwarded-* headers through to the auth request,
-    # which would let anyone spoof their source IP and bypass deny groups,
+    # trustForwardHeader MUST stay false: when enabled, Traefik passes the
+    # client's own X-Forwarded-* headers through to the auth request, which
+    # would let anyone spoof their source IP and bypass deny groups,
     # geo-blocking, DNSBL and ip-scoped security rules.
+    #
+    # Absent is NOT the same as false, despite what this comment said before:
+    # Traefik 3.8 warns that leaving it unset strips some X-Forwarded-* headers
+    # while forwarding X-Forwarded-Prefix untouched. It is now set explicitly.
     gate-check:
       forwardAuth:
         address: "http://gate-api:8080/internal/check"
+        # Explicitly false, not merely absent. Leaving it unset makes Traefik
+        # strip some X-Forwarded-* headers while passing X-Forwarded-Prefix
+        # through untouched, which is the inconsistency behind GHSA-6384: a
+        # spoofed prefix reaches the control plane and can skew its decision.
+        # gate-api derives the client IP from the peer address and
+        # GATE_TRUSTED_PROXIES, so it needs none of these headers to be
+        # forwarded.
+        trustForwardHeader: false
+        # The default (-1) reads the auth response without a bound, so a
+        # misbehaving or compromised control plane could exhaust the edge's
+        # memory (GHSA-fw45). /internal/check answers with headers and a short
+        # JSON body; 64 KiB is far more than it ever needs.
+        maxResponseBodySize: 65536
 
     gate-errors:
       errors:

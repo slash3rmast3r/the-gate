@@ -14,10 +14,19 @@ accessLog:
   # Full access log (UI filters per application host). Errors also appear here as 4xx/5xx.
   # Traefik v3 does not rotate access.log in-place; use host logrotate or capped volumes on ./logs/traefik.
 
+# aliasHeadersStrategy: a header whose name aliases one Traefik manages
+# (X_Forwarded_For or X.Forwarded.For for X-Forwarded-For) is forwarded as-is
+# under the default `keep`. Backends that derive variable names from header
+# names — CGI, WSGI, PHP, nginx, exactly what The Gate fronts — read the alias
+# as the real header, so a client can spoof what the edge decided. `delete`
+# drops the aliases; `reject` would refuse the request outright, which is
+# harsher than needed for a header no legitimate client sends.
+# Mitigates the GHSA-x677/GHSA-rf44 class of identity spoofing.
 entryPoints:
   web:
     address: ":80"
     http:
+      aliasHeadersStrategy: delete
       redirections:
         entryPoint:
           to: websecure
@@ -26,8 +35,16 @@ entryPoints:
   websecure:
     address: ":443"
     http:
+      aliasHeadersStrategy: delete
       tls:
         certResolver: le
+  # Declared explicitly only to apply the same strategy to the internal
+  # ping/api entrypoint, which Traefik would otherwise create implicitly on
+  # :8080. The port is not published, so this is tidiness, not exposure.
+  traefik:
+    address: ":8080"
+    http:
+      aliasHeadersStrategy: delete
 
 providers:
   file:
