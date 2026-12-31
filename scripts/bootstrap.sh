@@ -23,11 +23,8 @@ fi
 mkdir -p logs/traefik
 chmod +x scripts/*.sh 2>/dev/null || true
 
-if [[ ! -f coraza/rules/REQUEST-920-PROTOCOL-ENFORCEMENT.conf ]]; then
-  echo "Fetching OWASP CRS (recommended)..."
-  ./scripts/fetch-crs.sh || echo "CRS fetch skipped — starter rules only."
-fi
-
+# The OWASP CRS is no longer fetched here: it ships inside the
+# owasp/modsecurity-crs sidecar images, which `docker compose pull` brings in.
 docker compose pull
 docker compose build
 docker compose up -d

@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net"
@@ -182,7 +183,7 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 		writes.POST("/notifications/test", s.testNotification)
 		writes.POST("/errorpages/theme", s.applyErrorTheme)
 		writes.PUT("/errorpages/:code", s.putErrorPage)
-		writes.POST("/protections/update-crs", s.updateCRS)
+		writes.POST("/protections/waf-selftest", s.wafSelfTest)
 		writes.POST("/protections/update-crowdsec", s.updateCrowdSec)
 	}
 
@@ -220,11 +221,22 @@ func (s *Server) autoUpdateLoop() {
 			continue
 		}
 		last = time.Now()
-		if msg, err := protections.UpdateCRS(s.cfg.CorazaDir, ""); err != nil {
-			notify.NotifyAll(ops, "The Gate auto-update failed", "OWASP CRS: "+err.Error())
-			store.AddAudit(s.db, "system", "auto-update", "coraza", err.Error())
+		// The rule set updates with the sidecar image, so there is nothing to
+		// download on a timer any more. What this loop does instead is check
+		// that the WAF is still blocking — the failure the old CRS downloader
+		// managed to cause and then report as a success.
+		if results, err := protections.CheckWAF(context.Background(), s.cfg.WAFSidecars); err != nil {
+			notify.NotifyAll(ops, "The Gate WAF self-test could not run", err.Error())
+			store.AddAudit(s.db, "system", "waf-selftest", "modsecurity", err.Error())
 		} else {
-			store.AddAudit(s.db, "system", "auto-update", "coraza", msg)
+			msg := protections.SummariseWAF(results)
+			for _, r := range results {
+				if !r.OK {
+					notify.NotifyAll(ops, "The Gate WAF self-test failed", msg)
+					break
+				}
+			}
+			store.AddAudit(s.db, "system", "waf-selftest", "modsecurity", msg)
 		}
 		if msg, err := protections.UpdateCrowdSecHub(s.cfg.CrowdsecContainer); err != nil {
 			notify.NotifyAll(ops, "The Gate auto-update failed", "CrowdSec Hub: "+err.Error())
@@ -713,14 +725,28 @@ func (s *Server) importApps(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"imported": created, "skipped": skipped})
 }
 
-func (s *Server) updateCRS(c *gin.Context) {
-	msg, err := protections.UpdateCRS(s.cfg.CorazaDir, c.Query("version"))
+// wafSelfTest asks every ModSecurity profile to prove it still blocks, rather
+// than reporting a version number and trusting it. The CRS rule set is no
+// longer updated from here: it arrives with the sidecar image.
+func (s *Server) wafSelfTest(c *gin.Context) {
+	results, err := protections.CheckWAF(c.Request.Context(), s.cfg.WAFSidecars)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	store.AddAudit(s.db, c.GetString("user"), "update-crs", "coraza", msg)
-	c.JSON(http.StatusOK, gin.H{"ok": true, "message": msg})
+	msg := protections.SummariseWAF(results)
+	store.AddAudit(s.db, c.GetString("user"), "waf-selftest", "modsecurity", msg)
+
+	allOK := true
+	for _, r := range results {
+		if !r.OK {
+			allOK = false
+			break
+		}
+	}
+	// A WAF that no longer blocks is a successful test with a failing result,
+	// not a server error: the caller gets the per-profile detail either way.
+	c.JSON(http.StatusOK, gin.H{"ok": allOK, "message": msg, "profiles": results})
 }
 
 func (s *Server) updateCrowdSec(c *gin.Context) {
@@ -735,7 +761,8 @@ func (s *Server) updateCrowdSec(c *gin.Context) {
 
 func (s *Server) protectionsStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"crs_dir":               s.cfg.CorazaDir,
+		"waf_engine":            "owasp/modsecurity-crs (sidecar)",
+		"waf_sidecars":          s.cfg.WAFSidecars,
 		"crowdsec_container":    s.cfg.CrowdsecContainer,
 		"auto_update":           s.cfg.AutoUpdateProtections,
 		"auto_update_hours":     s.cfg.AutoUpdateHours,

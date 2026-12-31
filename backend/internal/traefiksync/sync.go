@@ -223,7 +223,7 @@ func (s *Syncer) writeApp(a models.Application, groups map[string]models.IPGroup
 //  1. secure-headers — outermost, so security headers are also present on
 //     responses that never reach the upstream (blocks, rate limits, 5xx).
 //  2. gate-errors    — must precede every middleware whose error pages we want
-//     to brand. Previously it sat last, so 403s from gate-check/CrowdSec/Coraza
+//     to brand. Previously it sat last, so 403s from gate-check/CrowdSec/the WAF
 //     and 429s from the rate limiter bypassed the custom pages entirely.
 //     Note: 401 is intentionally not intercepted (see middlewares template),
 //     otherwise the basic-auth browser prompt would be replaced by an HTML page.
@@ -234,7 +234,8 @@ func (s *Syncer) writeApp(a models.Application, groups map[string]models.IPGroup
 //     round-trip are not reachable by an unauthenticated flood.
 //  7. gate-check     — forwardAuth into the control plane (deny/geo/antibot/
 //     dnsbl/rules); the handler no-ops features that are disabled.
-//  8. coraza         — WAF body inspection, the most expensive step, last.
+//  8. waf            - the request is mirrored to the ModSecurity sidecar for
+//                    body inspection, the most expensive step, last.
 func middlewaresFor(a models.Application, allowName, basicName string, hasAllowlist bool) []string {
 	var mws []string
 
@@ -289,16 +290,16 @@ func middlewaresFor(a models.Application, allowName, basicName string, hasAllowl
 	if attacks {
 		switch mode {
 		case "under_attack":
-			mws = appendUnique(mws, "coraza-crs@file")
+			mws = appendUnique(mws, "waf-crs@file")
 		case "audit":
-			mws = appendUnique(mws, "coraza-audit@file")
+			mws = appendUnique(mws, "waf-audit@file")
 		default:
 			switch a.WAFMode {
 			case "off", "crowdsec-only":
 			case "light":
-				mws = appendUnique(mws, "coraza-light@file")
+				mws = appendUnique(mws, "waf-light@file")
 			default:
-				mws = appendUnique(mws, "coraza-crs@file")
+				mws = appendUnique(mws, "waf-crs@file")
 			}
 		}
 	}
@@ -459,30 +460,24 @@ http:
           - "503"
         service: gate-errorpages
         query: "/{status}.html"
-    coraza-crs:
+    waf-crs:
       plugin:
-        coraza:
-          directives:
-            - SecRuleEngine On
-            - Include /etc/coraza/crs-setup.conf
-            - Include /etc/coraza/rules/*.conf
-    coraza-light:
+        modsecurity:
+          modSecurityUrl: http://waf-crs:8080
+          timeoutMillis: 5000
+          maxBodySize: 13107200
+    waf-light:
       plugin:
-        coraza:
-          directives:
-            - SecRuleEngine On
-            - SecRequestBodyAccess Off
-            - Include /etc/coraza/crs-setup.conf
-            - Include /etc/coraza/rules/*.conf
-    coraza-audit:
+        modsecurity:
+          modSecurityUrl: http://waf-light:8080
+          timeoutMillis: 5000
+          maxBodySize: 13107200
+    waf-audit:
       plugin:
-        coraza:
-          directives:
-            - SecRuleEngine DetectionOnly
-            - SecRequestBodyAccess On
-            - SecResponseBodyAccess Off
-            - Include /etc/coraza/crs-setup.conf
-            - Include /etc/coraza/rules/*.conf
+        modsecurity:
+          modSecurityUrl: http://waf-audit:8080
+          timeoutMillis: 5000
+          maxBodySize: 13107200
     rate-limit-soft:
       rateLimit:
         average: 100

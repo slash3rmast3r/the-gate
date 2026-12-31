@@ -244,7 +244,24 @@ export const api = {
     req<{ ok: boolean; code: string }>(`/api/errorpages/${code}`, { method: "PUT", body: JSON.stringify({ html }) }),
   applyErrorTheme: (theme: string) =>
     req<{ ok: boolean; theme: string }>("/api/errorpages/theme", { method: "POST", body: JSON.stringify({ theme }) }),
-  updateCRS: () => req<{ message: string }>("/api/protections/update-crs", { method: "POST" }),
+  // The rule set now ships with the WAF sidecar image, so there is nothing to
+  // update from here. What an operator needs instead is proof that the WAF is
+  // still blocking, per profile.
+  wafSelfTest: () =>
+    req<{
+      ok: boolean;
+      message: string;
+      profiles: {
+        name: string;
+        url: string;
+        reachable: boolean;
+        allows_clean: boolean;
+        blocks_attack: boolean;
+        detection_only: boolean;
+        ok: boolean;
+        detail: string;
+      }[];
+    }>("/api/protections/waf-selftest", { method: "POST" }),
   updateCrowdSec: () => req<{ message: string }>("/api/protections/update-crowdsec", { method: "POST" }),
   protectionsStatus: () => req<any>("/api/protections/status"),
 };

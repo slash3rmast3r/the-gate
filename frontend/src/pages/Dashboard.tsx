@@ -60,7 +60,7 @@ export default function Dashboard() {
   const protLines = useMemo(() => {
     if (!prot) return [];
     const out: string[] = [];
-    if (prot.crs_dir) out.push(`${t("dashboard.protCrs")}: ${String(prot.crs_dir)}`);
+    if (prot.waf_engine) out.push(`${t("dashboard.protWaf")}: ${String(prot.waf_engine)}`);
     if (typeof prot.oidc_admin === "boolean") {
       out.push(`${t("dashboard.protOidc")}: ${prot.oidc_admin ? t("settings.enabled") : t("settings.localOnly")}`);
     }

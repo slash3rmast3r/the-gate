@@ -4,13 +4,13 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.9** |
+| **Version** | **0.6.0** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
 | **Security** | [SECURITY.md](./SECURITY.md) |
 
-The Gate is **not** a binary fork of SafeLine. It orchestrates open components (Traefik, CrowdSec, Coraza/OWASP CRS) with an application-centric admin UI.
+The Gate is **not** a binary fork of SafeLine. It orchestrates open components (Traefik, CrowdSec, ModSecurity/OWASP CRS) with an application-centric admin UI.
 
 ---
 
@@ -20,7 +20,7 @@ The Gate is **not** a binary fork of SafeLine. It orchestrates open components (
 - **Applications** — public host → upstream, WAF mode, rate limit, auth, geo-block, TLS
 - **Traefik v3** — routing, Let’s Encrypt, middlewares
 - **CrowdSec** — decisions + AppSec (with Hub updates)
-- **Coraza + OWASP CRS** — WAF ruleset (`crs-version.txt` is the single CRS pin)
+- **ModSecurity + OWASP CRS** — WAF engine and rule set, in `owasp/modsecurity-crs` sidecars (one per profile; the CRS version is the image tag)
 - **Unified edge check** — one Traefik `forwardAuth` (`gate-check` → `/internal/check`) for deny groups, geo, antibot, DNSBL, security rules (cached)
 - **Security rules** — Cloudflare-style conditions (per-app or global); regex validated server-side
 - **Antibot JS challenge**, **DNSBL** (IPv4 + best-effort IPv6), **bad-behavior auto-ban** (CrowdSec)
@@ -37,7 +37,7 @@ Internet  →  Traefik :80 / :443
                ├─ CrowdSec ban → rate-limit      (cheapest rejections first)
                ├─ IP allowlist → basic / SSO auth
                ├─ gate-check (deny / geo / antibot / DNSBL / rules)
-               ├─ Coraza CRS (WAF, most expensive, last)
+               ├─ ModSecurity CRS sidecar (WAF, most expensive, last)
                └─ your upstreams
 
 Admin UI  →  https://<host>:9444   (gate-ui → gate-api → Postgres)
@@ -83,11 +83,11 @@ Open **https://\<host\>:9444**. Credentials in `.env`.
 ```bash
 cp .env.example .env   # PowerShell: Copy-Item .env.example .env
 # Edit secrets: GATE_ADMIN_PASSWORD, GATE_SESSION_SECRET, BOUNCER_KEY_TRAEFIK, POSTGRES_PASSWORD, ACME_EMAIL
-./scripts/fetch-crs.sh # or .\scripts\fetch-crs.ps1
 docker compose up -d --build
 ```
 
-Bootstrap creates `.env` (if missing), fetches OWASP CRS, builds and starts the stack.
+Bootstrap creates `.env` (if missing), builds and starts the stack. The OWASP CRS
+is no longer downloaded: it ships inside the `owasp/modsecurity-crs` sidecars.
 
 **Smoke test:** Applications → Add → host with DNS/hosts entry → upstream `http://whoami:80` → `curl -vk https://<host>/`.
 
@@ -136,7 +136,8 @@ Copy from [`.env.example`](./.env.example). Never commit a real `.env`.
 | `GATE_CROWDSEC_CREDENTIALS` | Path to CrowdSec `local_api_credentials.yaml` (machine JWT for **Sblocca** / write) |
 | `POSTGRES_PASSWORD` | Database password |
 | `ACME_EMAIL` | Let’s Encrypt contact |
-| `GATE_AUTO_UPDATE_PROTECTIONS` | Default auto-update CRS/Hub |
+| `GATE_AUTO_UPDATE_PROTECTIONS` | Periodic CrowdSec Hub refresh + WAF self-test |
+| `GATE_WAF_SIDECARS` | `name=url` pairs for the ModSecurity profiles probed by the self-test |
 | `GATE_AUTO_UPDATE_HOURS` | Auto-update interval (hours) |
 | `GATE_GEOIP_DB` | Path to GeoLite2 Country DB inside API container |
 | `SUBNET_PREFIX` / `TZ` | Docker network prefix / timezone |
@@ -173,7 +174,6 @@ Default output: **`./backups/gate-<timestamp>/`** (gitignored), including:
 | `traefik-dynamic/` | Generated Traefik app YAML |
 | `traefik-letsencrypt/` | ACME / certs storage |
 | `crowdsec/` | CrowdSec data/config |
-| `coraza/` | CRS rules |
 | `env.snapshot` | Copy of `.env` (sensitive!) |
 
 On Windows PowerShell without bash:
@@ -192,10 +192,10 @@ Updates are **layered**. Do not use `:latest` on Traefik/CrowdSec/Postgres in pr
 
 | Layer | What | How |
 |-------|------|-----|
-| **A — Intelligence** | OWASP CRS | Settings UI and/or `GATE_AUTO_UPDATE_*` |
+| **A — Intelligence** | OWASP CRS | Bump the `owasp/modsecurity-crs` tag in compose (Renovate groups the three sidecars) |
 | **A — Intelligence** | CrowdSec Hub | [`scripts/update-hub.sh`](./scripts/update-hub.sh), scheduled daily by bootstrap |
 | **B — Images** | Traefik, CrowdSec, Postgres, nginx | Pin bump in `docker-compose.yml` + `pull` / `up -d` |
-| **C — Plugins** | CrowdSec bouncer + Coraza WASM | Versions in `traefik/traefik.yml` |
+| **C — Plugins** | CrowdSec bouncer + ModSecurity forwarder | Versions in `traefik/traefik.yml` |
 | **D — Product** | gate-api / gate-ui | `git pull` + `compose build` or GHCR tags |
 
 #### CrowdSec Hub updates
@@ -238,15 +238,17 @@ docker compose -f docker-compose.yml -f docker-compose.hub-update.yml up -d --bu
 ```
 
 Socket access is equivalent to host root, so prefer option 1 and leave this
-disabled on shared or untrusted hosts. CRS updates never need it.
+disabled on shared or untrusted hosts. WAF updates never need it: they are an
+image tag bump.
 
 > **Note:** neither the UI button nor `cscli hub upgrade` loads the new items
 > into the running engine — CrowdSec has to restart. The script does that for
 > you unless you pass `--no-reload`.
 >
-> `GATE_AUTO_UPDATE_PROTECTIONS=true` updates **CRS only** unless the socket is
-> mounted; without it the Hub half of each cycle logs
-> `docker.sock not mounted` in the audit trail. Use the script instead.
+> `GATE_AUTO_UPDATE_PROTECTIONS=true` now runs the **WAF self-test** on each
+> cycle and refreshes the Hub only when the socket is mounted; without it the
+> Hub half logs `docker.sock not mounted` in the audit trail. Use the script
+> instead. The CRS itself is no longer downloaded on a timer.
 
 ### “Break-free” upgrade guidance
 
@@ -254,7 +256,7 @@ Components are **coupled**. Safe vs risky:
 
 | Change | Usually safe | Needs care |
 |--------|--------------|------------|
-| CRS / Hub only | Yes — independent of Traefik image | Test WAF false positives |
+| WAF sidecar / Hub only | Yes — independent of Traefik image | Test WAF false positives |
 | Postgres `16.x` patch | Yes within major 16 | Backup first |
 | nginx patch (gate-errors) | Yes | Low risk |
 | CrowdSec `v1.7.x` patch | Usually yes with same Traefik plugin | Smoke AppSec + decisions |
@@ -262,20 +264,101 @@ Components are **coupled**. Safe vs risky:
 | Traefik → next minor | — | Re-test both Yaegi plugins in an isolated stack first; see the 0.5.6 notes for the procedure |
 | CrowdSec minor (`1.7` → `1.8`) | — | Check AppSec + bouncer plugin requirements (bot detection needs CrowdSec ≥1.8) |
 | Traefik / CrowdSec **major** | — | Staging only; treat as a project upgrade |
-| Plugin major (bouncer / Coraza) | — | Must match Traefik major; never bump alone blindly |
+| Plugin major (bouncer / ModSecurity) | — | Must match Traefik major; never bump alone blindly |
 
 **Current pins (see compose / `traefik.yml`):**
 
-- `traefik:v3.8.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.8.5** / `coraza-http-wasm-traefik` **v0.3.0** (WASM `settings.mounts: [/etc/coraza]`)
+- `traefik:v3.8.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.8.5** / `traefik-modsecurity-plugin` **v1.7.1** (forwards to the sidecars; holds no engine of its own)
 - `crowdsecurity/crowdsec:v1.8.3` (paired with bouncer plugin 1.8.5, which is what the bot-detection path required)
 - `postgres:16-alpine`, `nginx:1.30.9-alpine` (patched through CVE-2026-141128 and related 1.30.9 CVEs; do not use 1.27.x)
-- OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.32.0`** (`.conf` + `.data`/`.map`)
+- `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` on all three WAF sidecars (engine + rule set; keep the tags identical)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.5.9** (`/api/version`, Dashboard)
+- Product images report version **0.6.0** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.6.0 - the WAF engine moves out of Traefik
+
+**Security**
+
+- **The Coraza plugin was current and three years stale at the same time.**
+  `jcchavezs/coraza-http-wasm-traefik v0.3.0` was the latest upstream release,
+  so every pin check called it up to date. It is a wrapper: the `.wasm` it
+  loads is built in a different repository whose last commit is October 2024,
+  and it embeds `corazawaf/coraza/v3 v3.2.1`. OSV reports **12 advisories on
+  that version, 2 of them HIGH**, fixed in 3.3.3 / 3.8.x — mostly ways to slip
+  a payload past body inspection. None of them were reachable from here: the
+  upstream no longer publishes, and its README now recommends the commercial
+  native integration instead.
+
+  Comparing a pin against `releases/latest` cannot see this. The question to
+  ask a plugin is not "is this the newest tag" but "what library is actually
+  inside it, and who still maintains that".
+
+- **The WAF is now a sidecar.** The Traefik plugin
+  (`madebymode/traefik-modsecurity-plugin v1.7.1`) only mirrors each request to
+  `owasp/modsecurity-crs` containers and relays the verdict. The engine and the
+  rule set live in an image built by the CRS project, so patching either is a
+  tag bump that Renovate proposes and CI tests, instead of a WASM module nobody
+  rebuilds.
+
+  Three profiles, three sidecars — with ModSecurity the engine mode is
+  process-wide, so it cannot vary per middleware the way Coraza directives
+  could. `waf-crs` blocks with body inspection, `waf-light` blocks without it,
+  `waf-audit` runs DetectionOnly. Cost is roughly 50 MiB each. Traefik waits
+  for all three to report healthy before it serves, and the plugin answers 502
+  if one dies later: a WAF outage is a refusal, never a silent pass-through.
+
+- **The CRS downloader is gone, and with it a whole failure mode.** There is no
+  `crs-version.txt`, no `fetch-crs` script, no unpacking of a remote tarball
+  into a bind mount by the process that terminates TLS, and no second source of
+  truth to drift from the first. The `untarGz` path that CodeQL flagged for zip
+  slip went with it.
+
+- **"Update CRS" became "Test the WAF".** The old button reported a version
+  string and asked to be believed — which is precisely how the 0.5.9 downgrade
+  stayed invisible for a day. The new one probes every profile with a request
+  the Core Rule Set must reject and reports what each one actually did:
+
+  ```
+  crs: clean request allowed, SQL injection blocked with 403
+  light: SQL injection was NOT blocked (HTTP 200) — this profile is not protecting anything
+  audit: detection only: attack passed through with HTTP 200, as configured
+  ```
+
+  The same check runs on the auto-update cycle and notifies on failure, so a
+  WAF that quietly stops inspecting now raises an alarm instead of looking
+  healthy.
+
+**Known, not hidden**
+
+- `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` carries **2 HIGH**
+  CVEs in `sqlite-libs` (CVE-2026-154739 / -154740, fixed in Alpine
+  `3.54.1-r2`, which is newer than this image build). Rebuilding the image
+  locally to `apk upgrade` it would put the WAF engine back under this repo's
+  maintenance, which is the arrangement 0.6.0 exists to end. Renovate watches
+  the dated tags; the fix arrives with the next CRS image build.
+- `traefik/whoami:v1.12.0`, the demo upstream shipped in compose, carries
+  **22 HIGH** CVEs (Go stdlib, `x/net`, `grpc`) because upstream builds it with
+  an old toolchain. It is a sample target, not part of the data path, but it is
+  worth deleting from `docker-compose.yml` on any real deployment. The WAF sink
+  deliberately uses `nginx` instead for that reason.
+
+**Upgrading**
+
+`docker compose up -d` pulls four new containers. `GATE_CORAZA_DIR` is no
+longer read; `GATE_WAF_SIDECARS` replaces it and has a working default. The
+`POST /api/protections/update-crs` endpoint is replaced by
+`POST /api/protections/waf-selftest`. Delete the `coraza/` directory after
+upgrading — nothing reads it any more.
+
+**Why not the native Coraza integration:** it exists, but only in Traefik Hub
+API Gateway. It needs a paid licence, the gateway must reach `api.traefik.io`
+to validate its token, and gateways stop when the licence lapses. For software
+that is published for other people to self-host, that would push a commercial
+dependency onto every deployment.
 
 ### What's new in 0.5.9 - the CRS pin is finally the single source
 
@@ -596,10 +679,9 @@ docker-compose.hub-update.yml # optional docker.sock for Hub UI updates
 backend/                      # gate-api (Go)
 frontend/                     # gate-ui (React)
 traefik/                      # static + dynamic (API-managed)
-coraza/                       # OWASP CRS
 crowdsec/                     # acquis / AppSec wiring
 errorpages/                   # custom error HTML
-scripts/                      # bootstrap, fetch-crs, backup, update-hub
+scripts/                      # bootstrap, backup, update-hub
 .github/workflows/            # CI + release
 renovate.json                 # dependency updates
 ```

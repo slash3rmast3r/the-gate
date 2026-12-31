@@ -14,7 +14,6 @@ GATE_GID="${GATE_GID:-10001}"
 # failure to adjust ownership must not prevent the service from starting.
 WRITABLE_DIRS="
 ${GATE_TRAEFIK_DYNAMIC_DIR:-/traefik-dynamic}
-${GATE_CORAZA_DIR:-/coraza}
 ${GATE_ERRORPAGES_DIR:-/errorpages}
 ${GATE_LOG_DIR:-/var/log/traefik}
 "

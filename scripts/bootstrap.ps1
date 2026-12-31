@@ -27,11 +27,8 @@ if (-not (Test-Path .env)) {
 
 New-Item -ItemType Directory -Force -Path logs\traefik | Out-Null
 
-if (-not (Test-Path "coraza\rules\REQUEST-920-PROTOCOL-ENFORCEMENT.conf")) {
-  Write-Host "Fetching OWASP CRS (recommended)..."
-  try { & "$PSScriptRoot\fetch-crs.ps1" } catch { Write-Warning "CRS fetch skipped - starter rules only." }
-}
-
+# The OWASP CRS is no longer fetched here: it ships inside the
+# owasp/modsecurity-crs sidecar images, which `docker compose pull` brings in.
 docker compose pull
 docker compose build
 docker compose up -d

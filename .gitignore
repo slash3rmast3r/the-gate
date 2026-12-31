@@ -20,10 +20,6 @@ traefik/dynamic/app-*.yml
 traefik/certs/
 **/acme.json
 
-# Full OWASP CRS download (keep starter rules only)
-coraza/rules/*
-!coraza/rules/REQUEST-901-INITIALIZATION.conf
-!coraza/rules/REQUEST-949-BLOCKING-EVALUATION.conf
 
 # Persistent runtime state (bind-mounted from compose)
 /data/

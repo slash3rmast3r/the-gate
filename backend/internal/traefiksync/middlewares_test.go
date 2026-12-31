@@ -52,7 +52,7 @@ func TestChainOrderCoversBlockedResponses(t *testing.T) {
 		t.Fatalf("secure-headers must be outermost, got %v", mws)
 	}
 	mustBefore(t, mws, "gate-errors@file", "gate-check@file")
-	mustBefore(t, mws, "gate-errors@file", "coraza-crs@file")
+	mustBefore(t, mws, "gate-errors@file", "waf-crs@file")
 	mustBefore(t, mws, "gate-errors@file", "rate-limit-soft@file")
 	mustBefore(t, mws, "gate-errors@file", "crowdsec@file")
 }
@@ -69,7 +69,7 @@ func TestChainOrderRejectsCheaplyFirst(t *testing.T) {
 	mustBefore(t, mws, "rate-limit-soft@file", "allow@file")
 	mustBefore(t, mws, "allow@file", "basic@file")
 	mustBefore(t, mws, "basic@file", "gate-check@file")
-	mustBefore(t, mws, "gate-check@file", "coraza-crs@file")
+	mustBefore(t, mws, "gate-check@file", "waf-crs@file")
 }
 
 func TestChainOmitsDisabledFeatures(t *testing.T) {
@@ -83,7 +83,7 @@ func TestChainOmitsDisabledFeatures(t *testing.T) {
 
 	for _, unwanted := range []string{
 		"gate-errors@file", "rate-limit-soft@file", "crowdsec@file",
-		"coraza-crs@file", "allow@file", "basic@file",
+		"waf-crs@file", "allow@file", "basic@file",
 	} {
 		if indexOf(mws, unwanted) >= 0 {
 			t.Errorf("%s should not be present: %v", unwanted, mws)
@@ -104,7 +104,7 @@ func TestUnderAttackModeForcesHardening(t *testing.T) {
 	a.RateLimit = "soft"
 	mws := middlewaresFor(a, "allow", "basic", false)
 
-	for _, want := range []string{"crowdsec@file", "rate-limit-dos@file", "coraza-crs@file"} {
+	for _, want := range []string{"crowdsec@file", "rate-limit-dos@file", "waf-crs@file"} {
 		if indexOf(mws, want) < 0 {
 			t.Errorf("under_attack must include %s: %v", want, mws)
 		}
@@ -118,11 +118,11 @@ func TestAuditModeUsesDetectionOnlyWAF(t *testing.T) {
 	a := defaultApp()
 	a.DefenseMode = "audit"
 	mws := middlewaresFor(a, "allow", "basic", false)
-	if indexOf(mws, "coraza-audit@file") < 0 {
-		t.Errorf("audit mode should use coraza-audit: %v", mws)
+	if indexOf(mws, "waf-audit@file") < 0 {
+		t.Errorf("audit mode should use waf-audit: %v", mws)
 	}
-	if indexOf(mws, "coraza-crs@file") >= 0 {
-		t.Errorf("audit mode must not block with coraza-crs: %v", mws)
+	if indexOf(mws, "waf-crs@file") >= 0 {
+		t.Errorf("audit mode must not block with waf-crs: %v", mws)
 	}
 }
 

@@ -95,36 +95,36 @@ http:
         service: gate-errorpages
         query: "/{status}.html"
 
-    coraza-crs:
+    # The three WAF profiles are three sidecars rather than three rule sets:
+    # with ModSecurity the engine mode lives in the container, not in the
+    # middleware. Each sidecar is the same image with different environment,
+    # and costs roughly 50 MiB of memory.
+    #
+    # A sidecar that is unreachable makes the plugin answer 502, so traffic
+    # fails closed rather than silently losing its WAF.
+    waf-crs:
       plugin:
-        coraza:
-          directives:
-            - SecRuleEngine On
-            - SecRequestBodyAccess On
-            - SecResponseBodyAccess Off
-            - SecRequestBodyLimit 13107200
-            - Include /etc/coraza/crs-setup.conf
-            - Include /etc/coraza/rules/*.conf
+        modsecurity:
+          modSecurityUrl: http://waf-crs:8080
+          timeoutMillis: 5000
+          maxBodySize: 13107200
 
-    coraza-light:
+    # Request bodies reach the sidecar but the engine is told not to parse
+    # them, which is where the saving is. The plugin still mirrors the body, so
+    # this is cheaper than the full profile but not free.
+    waf-light:
       plugin:
-        coraza:
-          directives:
-            - SecRuleEngine On
-            - SecRequestBodyAccess Off
-            - SecResponseBodyAccess Off
-            - Include /etc/coraza/crs-setup.conf
-            - Include /etc/coraza/rules/*.conf
+        modsecurity:
+          modSecurityUrl: http://waf-light:8080
+          timeoutMillis: 5000
+          maxBodySize: 13107200
 
-    coraza-audit:
+    waf-audit:
       plugin:
-        coraza:
-          directives:
-            - SecRuleEngine DetectionOnly
-            - SecRequestBodyAccess On
-            - SecResponseBodyAccess Off
-            - Include /etc/coraza/crs-setup.conf
-            - Include /etc/coraza/rules/*.conf
+        modsecurity:
+          modSecurityUrl: http://waf-audit:8080
+          timeoutMillis: 5000
+          maxBodySize: 13107200
 
     rate-limit-soft:
       rateLimit:

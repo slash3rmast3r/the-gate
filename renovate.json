@@ -36,10 +36,15 @@
       "description": "Do not automerge Traefik plugin majors",
       "matchPackageNames": [
         "maxlerebourg/crowdsec-bouncer-traefik-plugin",
-        "jcchavezs/coraza-http-wasm-traefik"
+        "madebymode/traefik-modsecurity-plugin"
       ],
       "matchUpdateTypes": ["major", "minor"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The three WAF sidecars must move together: a bump that reaches only one profile leaves the others on an older rule set",
+      "matchPackageNames": ["owasp/modsecurity-crs"],
+      "groupName": "waf sidecars"
     }
   ],
   "customManagers": [
@@ -50,14 +55,6 @@
       "matchStrings": [
         "moduleName: github\\.com/(?<depName>[^\\n]+)\\n\\s+version: (?<currentValue>v?[^\\n]+)"
       ],
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "OWASP CRS pin (single source)",
-      "managerFilePatterns": ["/^crs-version\\.txt$/"],
-      "matchStrings": ["(?<currentValue>v[0-9.]+)"],
-      "depNameTemplate": "coreruleset/coreruleset",
       "datasourceTemplate": "github-releases"
     }
   ]

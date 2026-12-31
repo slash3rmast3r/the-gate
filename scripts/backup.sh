@@ -10,6 +10,5 @@ docker compose exec -T postgres pg_dump -U "${POSTGRES_USER:-gate}" "${POSTGRES_
 cp -a traefik/dynamic "$OUT/traefik-dynamic" 2>/dev/null || true
 cp -a data/traefik/letsencrypt "$OUT/traefik-letsencrypt" 2>/dev/null || true
 cp -a data/crowdsec "$OUT/crowdsec" 2>/dev/null || true
-cp -a coraza "$OUT/coraza" 2>/dev/null || true
 cp .env "$OUT/env.snapshot" 2>/dev/null || true
 echo "Backup written to $OUT"

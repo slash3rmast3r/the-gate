@@ -8,7 +8,9 @@ their respective licenses, including (non-exhaustive):
 
   - Traefik (MIT) — https://github.com/traefik/traefik
   - CrowdSec (MIT) — https://github.com/crowdsecurity/crowdsec
-  - Coraza / coraza-http-wasm-traefik (Apache-2.0) — https://github.com/corazawaf
+  - ModSecurity (Apache-2.0) - https://github.com/owasp-modsecurity/ModSecurity
+  - owasp/modsecurity-crs container images (Apache-2.0) - https://github.com/coreruleset/modsecurity-crs-docker
+  - traefik-modsecurity-plugin (Apache-2.0) - https://github.com/madebymode/traefik-modsecurity-plugin
   - OWASP Core Rule Set (Apache-2.0) — https://github.com/coreruleset/coreruleset
   - crowdsec-bouncer-traefik-plugin (MIT)
   - Gin, GORM, React, Vite, and other dependencies as declared in go.mod / package.json

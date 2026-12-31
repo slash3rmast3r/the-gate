@@ -92,9 +92,110 @@ services:
     read_only: true
     tmpfs: ["/var/cache/nginx", "/var/run", "/tmp"]
 
+  # ---------------------------------------------------------------------------
+  # WAF engine.
+  #
+  # The rule set is not downloaded or mounted: it ships inside the image, built
+  # and signed by the CRS project. Patching the engine or the rules is a tag
+  # bump, which Renovate can propose and CI can test, instead of a runtime
+  # download whose version had to be kept in sync by hand.
+  #
+  # Three profiles, three containers: with ModSecurity the engine mode is
+  # process-wide, so it cannot be varied per middleware the way Coraza
+  # directives could. Each one costs roughly 50 MiB.
+  #
+  # Keep the three image tags identical. Renovate bumps them together; a manual
+  # edit that touches only one leaves two profiles on an older rule set.
+  # ---------------------------------------------------------------------------
+  waf-crs:
+    image: owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212
+    container_name: gate-waf-crs
+    restart: always
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      BACKEND: http://waf-sink
+      MODSEC_RULE_ENGINE: "On"
+      MODSEC_REQ_BODY_ACCESS: "On"
+      MODSEC_REQ_BODY_LIMIT: "13107200"
+      BLOCKING_PARANOIA: ${WAF_PARANOIA:-1}
+      ANOMALY_INBOUND: ${WAF_ANOMALY_INBOUND:-5}
+      ANOMALY_OUTBOUND: ${WAF_ANOMALY_OUTBOUND:-4}
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG: /dev/stdout
+    networks:
+      gate:
+        ipv4_address: ${SUBNET_PREFIX:-172.23.223}.30
+    security_opt: ["no-new-privileges:true"]
+
+  # Same engine and rules, told not to parse request bodies. The plugin still
+  # mirrors the body, so this trades inspection depth for engine time.
+  waf-light:
+    image: owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212
+    container_name: gate-waf-light
+    restart: always
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      BACKEND: http://waf-sink
+      MODSEC_RULE_ENGINE: "On"
+      MODSEC_REQ_BODY_ACCESS: "Off"
+      BLOCKING_PARANOIA: ${WAF_PARANOIA:-1}
+      ANOMALY_INBOUND: ${WAF_ANOMALY_INBOUND:-5}
+      ANOMALY_OUTBOUND: ${WAF_ANOMALY_OUTBOUND:-4}
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG: /dev/stdout
+    networks:
+      gate:
+        ipv4_address: ${SUBNET_PREFIX:-172.23.223}.31
+    security_opt: ["no-new-privileges:true"]
+
+  # Detection only: matches are logged with the full anomaly score, nothing is
+  # blocked. This is what the "audit" application profile routes to.
+  waf-audit:
+    image: owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212
+    container_name: gate-waf-audit
+    restart: always
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      BACKEND: http://waf-sink
+      MODSEC_RULE_ENGINE: DetectionOnly
+      MODSEC_REQ_BODY_ACCESS: "On"
+      MODSEC_REQ_BODY_LIMIT: "13107200"
+      BLOCKING_PARANOIA: ${WAF_PARANOIA:-1}
+      ANOMALY_INBOUND: ${WAF_ANOMALY_INBOUND:-5}
+      ANOMALY_OUTBOUND: ${WAF_ANOMALY_OUTBOUND:-4}
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG: /dev/stdout
+    networks:
+      gate:
+        ipv4_address: ${SUBNET_PREFIX:-172.23.223}.32
+    security_opt: ["no-new-privileges:true"]
+
+  # The sidecars are inspect-only, but Apache still needs somewhere to proxy a
+  # request it has cleared. This sink answers 200 to anything and never sees
+  # production traffic: Traefik forwards the real request to the real service
+  # itself, and only the verdict comes back from the sidecar. Without it an
+  # allowed request would get a 502 from an unreachable BACKEND.
+  #
+  # nginx rather than traefik/whoami: whoami is a demo image built against an
+  # old Go toolchain and carries 22 HIGH CVEs (stdlib, x/net, grpc). Adding a
+  # second copy of it to the edge to answer a fixed 200 would be a poor trade.
+  # This reuses the nginx tag the stack already pins and patches.
+  waf-sink:
+    image: nginx:1.30.9-alpine
+    container_name: gate-waf-sink
+    restart: always
+    volumes:
+      - ./waf/sink.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      gate:
+        ipv4_address: ${SUBNET_PREFIX:-172.23.223}.33
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/var/cache/nginx", "/var/run", "/tmp"]
+
   traefik:
-    # v3.3 was held back until the Yaegi plugins (CrowdSec bouncer + Coraza
-    # WASM) ran without crash loops; verified on v3.8.3 with bouncer v1.8.5,
+    # v3.3 was held back until the Yaegi plugins ran without crash loops;
+    # verified on v3.8.3 with bouncer v1.8.5 and the ModSecurity plugin v1.7.1,
     # so the hold is lifted. Staying on v3.3 was no longer tenable: it is a
     # dead end for security fixes, with none of the forwardAuth, errors or
     # basicAuth advisories backported below 3.6.x — listed in the 0.5.6
@@ -110,6 +211,18 @@ services:
         condition: service_healthy
       gate-errors:
         condition: service_started
+      # Fail closed, the same way the CrowdSec dependency above already does:
+      # serving traffic while the WAF is still coming up would be a window with
+      # no inspection at all. The plugin also answers 502 on an unreachable
+      # sidecar, so a mid-life crash degrades to refusal rather than silence.
+      waf-crs:
+        condition: service_healthy
+      waf-light:
+        condition: service_healthy
+      waf-audit:
+        condition: service_healthy
+      waf-sink:
+        condition: service_started
     ports:
       - "80:80"
       - "443:443"
@@ -123,7 +236,6 @@ services:
     volumes:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./traefik/dynamic:/etc/traefik/dynamic:ro
-      - ./coraza:/etc/coraza:ro
       - ./logs/traefik:/var/log/traefik
       - ./data/traefik/letsencrypt:/letsencrypt
       - ./data/traefik/plugins:/plugins-storage
@@ -159,7 +271,10 @@ services:
       GATE_ADMIN_PASSWORD: ${GATE_ADMIN_PASSWORD:?set GATE_ADMIN_PASSWORD}
       GATE_SESSION_SECRET: ${GATE_SESSION_SECRET:?set GATE_SESSION_SECRET}
       GATE_TRAEFIK_DYNAMIC_DIR: /traefik-dynamic
-      GATE_CORAZA_DIR: /coraza
+      # The WAF sidecars gate-api probes for its self-test. The rule set is no
+      # longer downloaded here: it ships inside the owasp/modsecurity-crs
+      # image, so the CRS version is the image tag and nothing else.
+      GATE_WAF_SIDECARS: ${GATE_WAF_SIDECARS:-crs=http://waf-crs:8080,light=http://waf-light:8080,audit=http://waf-audit:8080}
       GATE_LOG_DIR: /var/log/traefik
       GATE_ERRORPAGES_DIR: /errorpages
       GATE_GEOIP_DB: ${GATE_GEOIP_DB:-/geoip/GeoLite2-Country.mmdb}
@@ -190,12 +305,6 @@ services:
       CROWDSEC_MACHINE_PASSWORD: ${CROWDSEC_MACHINE_PASSWORD:-}
     volumes:
       - ./traefik/dynamic:/traefik-dynamic
-      - ./coraza:/coraza
-      # The CRS pin has to be readable from inside the container: the
-      # auto-update loop resolves the version at runtime, and without this it
-      # fell back to a built-in constant and reinstalled an older rule set on
-      # every cycle, silently undoing a bump made in the repo.
-      - ./crs-version.txt:/crs-version.txt:ro
       - ./logs/traefik:/var/log/traefik
       - ./errorpages:/errorpages
       - ./data/geoip:/geoip:ro

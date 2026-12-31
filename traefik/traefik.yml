@@ -69,13 +69,20 @@ experimental:
       # clean request passes, SQLi and path traversal are blocked by CRS, and
       # the bouncer registers against a v1.7.8 LAPI.
       version: v1.8.5
-    coraza:
-      moduleName: github.com/jcchavezs/coraza-http-wasm-traefik
-      version: v0.3.0
-      # Expose host CRS bind-mount into the WASM guest FS (needed for Include paths).
-      settings:
-        mounts:
-          - /etc/coraza
+    modsecurity:
+      # Replaces the Coraza http-wasm plugin, which looked current at v0.3.0 but
+      # was a wrapper around a .wasm built in October 2024 that embeds
+      # corazawaf/coraza v3.2.1 — twelve advisories, two of them HIGH, almost
+      # all WAF-bypass classes, none fixable from here because the upstream
+      # stopped publishing and its README points at the commercial native
+      # integration instead.
+      #
+      # This plugin is a thin forwarder: it mirrors each request to the
+      # owasp/modsecurity-crs sidecars, which hold the actual engine and rule
+      # set and are maintained by the CRS team. The engine can now be patched
+      # by bumping an image tag rather than by rebuilding a WASM module.
+      moduleName: github.com/madebymode/traefik-modsecurity-plugin
+      version: v1.7.1
 
 serversTransport:
   insecureSkipVerify: false

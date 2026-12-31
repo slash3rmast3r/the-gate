@@ -35,7 +35,10 @@ type Config struct {
 	AuthentikForwardURL string
 
 	// Protection feeds
-	CorazaDir             string
+	// WAFSidecars lists the ModSecurity profiles as "name=url" pairs. The rule
+	// set is no longer a directory this process writes to: it ships inside the
+	// sidecar image, and all gate-api does is probe these endpoints.
+	WAFSidecars           string
 	CrowdsecContainer     string
 	AutoUpdateProtections bool
 	AutoUpdateHours       int
@@ -113,7 +116,7 @@ func FromEnv() Config {
 		OIDCClientSecret:        getenv("GATE_OIDC_CLIENT_SECRET", ""),
 		OIDCRedirectURL:         getenv("GATE_OIDC_REDIRECT_URL", ""),
 		AuthentikForwardURL:     getenv("AUTHENTIK_FORWARD_URL", "http://authentik-server:9000/outpost.goauthentik.io/auth/traefik"),
-		CorazaDir:               getenv("GATE_CORAZA_DIR", "/coraza"),
+		WAFSidecars:             getenv("GATE_WAF_SIDECARS", "crs=http://waf-crs:8080,light=http://waf-light:8080,audit=http://waf-audit:8080"),
 		CrowdsecContainer:       getenv("GATE_CROWDSEC_CONTAINER", "gate-crowdsec"),
 		AutoUpdateProtections:   getenv("GATE_AUTO_UPDATE_PROTECTIONS", "false") == "true",
 		AutoUpdateHours:         hours,

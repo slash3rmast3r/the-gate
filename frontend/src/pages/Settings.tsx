@@ -164,8 +164,8 @@ export default function Settings() {
         <h3 style={{ margin: 0 }}>{t("settings.protectionFeeds")}</h3>
         <p style={{ margin: 0, color: "var(--muted)" }}>{t("settings.protectionFeedsDescription")}</p>
         <div className="row">
-          <button className="btn accent" disabled={!!busy} onClick={() => { setBusy("crs"); api.updateCRS().then((r) => setMsg(r.message)).catch((e) => setMsg(e.message)).finally(() => setBusy("")); }}>
-            {busy === "crs" ? t("settings.updatingCrs") : t("settings.updateCrs")}
+          <button className="btn accent" disabled={!!busy} onClick={() => { setBusy("waf"); api.wafSelfTest().then((r) => setMsg([r.message, ...r.profiles.map((p) => `${p.name}: ${p.detail}`)].join(" · "))).catch((e) => setMsg(e.message)).finally(() => setBusy("")); }}>
+            {busy === "waf" ? t("settings.testingWaf") : t("settings.testWaf")}
           </button>
           <button className="btn accent" disabled={!!busy} onClick={() => { setBusy("cs"); api.updateCrowdSec().then((r) => setMsg(r.message)).catch((e) => setMsg(e.message)).finally(() => setBusy("")); }}>
             {busy === "cs" ? t("settings.updatingCrowdSec") : t("settings.updateCrowdSec")}
@@ -173,7 +173,7 @@ export default function Settings() {
         </div>
         {prot && (
           <ul style={{ margin: 0, paddingLeft: 18, color: "var(--muted)", lineHeight: 1.6 }}>
-            <li>{t("settings.crsDir")}: <span className="mono">{prot.crs_dir}</span></li>
+            <li>{t("settings.wafEngine")}: <span className="mono">{prot.waf_engine}</span></li>
             <li>{t("settings.autoUpdate")}: {ops.auto_update_enabled ? `${t("settings.everyHours")} ${ops.auto_update_hours}h` : t("settings.off")}</li>
             <li>{t("settings.adminOidc")}: {prot.oidc_admin ? t("settings.enabled") : t("settings.localOnly")}</li>
             <li>{t("settings.appForwardAuth")}: <span className="mono">{prot.authentik_forward_url}</span></li>

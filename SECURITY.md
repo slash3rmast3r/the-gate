@@ -18,7 +18,7 @@ Include: affected version/commit, reproduction steps, impact, and (if possible) 
 1. Never commit a real `.env`. Use `.env.example` and generate strong secrets.
 2. Do not expose Postgres or `gate-api` on the public Internet. Publish only the admin UI port (`GATE_PORT`, default `9444`) and Traefik `80`/`443` as needed.
 3. Prefer VPN / allowlists for the admin UI in production.
-4. Keep protection feeds current (OWASP CRS + CrowdSec Hub) via Settings or `GATE_AUTO_UPDATE_*`.
+4. Keep protections current: the OWASP CRS arrives with the `owasp/modsecurity-crs` image tag (bump it in compose), the CrowdSec Hub via Settings or `GATE_AUTO_UPDATE_*`. Use **Test the WAF** in Settings to confirm each profile still blocks.
 5. Mount `docker.sock` (`docker-compose.hub-update.yml`) only on hosts you fully trust.
 6. Rotate `BOUNCER_KEY_TRAEFIK` (and optional `BOUNCER_KEY_API` / `CROWDSEC_LAPI_KEY`), `GATE_SESSION_SECRET`, and DB/admin passwords if leaked. Prefer a dedicated LAPI key for `gate-api` instead of reusing the Traefik bouncer key.
 7. Runtime Traefik files under `traefik/dynamic/app-*.yml` and rendered `middlewares.yml` may contain secrets — they are gitignored; do not publish them.
@@ -29,4 +29,4 @@ Include: affected version/commit, reproduction steps, impact, and (if possible) 
 
 ## Third-party components
 
-Traefik, CrowdSec, Coraza, OWASP CRS, and plugins retain their own licenses and security processes — see [`NOTICE`](./NOTICE).
+Traefik, CrowdSec, ModSecurity, OWASP CRS, and plugins retain their own licenses and security processes — see [`NOTICE`](./NOTICE).
