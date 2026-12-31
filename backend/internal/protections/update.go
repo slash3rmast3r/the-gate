@@ -13,17 +13,29 @@ import (
 	"time"
 )
 
-// defaultCRS is the fallback when crs-version.txt is missing (keep in sync via that file).
-const defaultCRS = "v4.25.3"
+// defaultCRS is the last-resort fallback when crs-version.txt cannot be read.
+//
+// Keeping it in sync with crs-version.txt matters more than it looks: when the
+// file is unreachable, every auto-update cycle reinstalls this version and
+// silently overwrites whatever is on disk. A stale value here therefore
+// downgrades the rule set — which is what happened between 0.5.7 and 0.5.9,
+// when the repo moved to v4.32.0 while the container still resolved v4.25.3
+// and reverted the WAF twice a day.
+const defaultCRS = "v4.32.0"
 
-func DefaultCRSVersion() string {
+// CRSVersionSource reports the resolved version and where it came from, so a
+// caller can tell a configured value apart from the fallback.
+func CRSVersionSource() (version, source string) {
 	candidates := []string{
 		filepath.Join("..", "crs-version.txt"),
 		"/crs-version.txt",
 		"crs-version.txt",
 	}
 	if dir := os.Getenv("GATE_CORAZA_DIR"); dir != "" {
-		candidates = append([]string{filepath.Join(filepath.Dir(dir), "crs-version.txt")}, candidates...)
+		candidates = append([]string{
+			filepath.Join(dir, "crs-version.txt"),
+			filepath.Join(filepath.Dir(dir), "crs-version.txt"),
+		}, candidates...)
 	}
 	for _, p := range candidates {
 		b, err := os.ReadFile(p)
@@ -32,15 +44,25 @@ func DefaultCRSVersion() string {
 		}
 		v := strings.TrimSpace(string(b))
 		if strings.HasPrefix(v, "v") {
-			return v
+			return v, p
 		}
 	}
-	return defaultCRS
+	return defaultCRS, "built-in fallback"
+}
+
+func DefaultCRSVersion() string {
+	v, _ := CRSVersionSource()
+	return v
 }
 
 func UpdateCRS(corazaDir, version string) (string, error) {
+	// origin is carried into the audit message: an operator who bumps
+	// crs-version.txt needs to see whether the running container actually read
+	// it, rather than discovering months later that every cycle reinstalled
+	// the built-in fallback.
+	origin := "requested"
 	if version == "" {
-		version = DefaultCRSVersion()
+		version, origin = CRSVersionSource()
 	}
 	if err := os.MkdirAll(corazaDir, 0o755); err != nil {
 		return "", err
@@ -111,7 +133,7 @@ func UpdateCRS(corazaDir, version string) (string, error) {
 	if _, err := os.Stat(example); err == nil {
 		_ = copyFile(example, filepath.Join(corazaDir, "crs-setup.conf"))
 	}
-	return fmt.Sprintf("OWASP CRS %s installed (%d rule files)", version, copied), nil
+	return fmt.Sprintf("OWASP CRS %s installed (%d rule files, version from %s)", version, copied, origin), nil
 }
 
 func UpdateCrowdSecHub(container string) (string, error) {

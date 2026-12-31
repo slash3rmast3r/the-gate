@@ -191,6 +191,11 @@ services:
     volumes:
       - ./traefik/dynamic:/traefik-dynamic
       - ./coraza:/coraza
+      # The CRS pin has to be readable from inside the container: the
+      # auto-update loop resolves the version at runtime, and without this it
+      # fell back to a built-in constant and reinstalled an older rule set on
+      # every cycle, silently undoing a bump made in the repo.
+      - ./crs-version.txt:/crs-version.txt:ro
       - ./logs/traefik:/var/log/traefik
       - ./errorpages:/errorpages
       - ./data/geoip:/geoip:ro

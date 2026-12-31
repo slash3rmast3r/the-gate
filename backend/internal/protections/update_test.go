@@ -39,6 +39,58 @@ func tarGz(t *testing.T, entries map[string]string) *bytes.Reader {
 	return bytes.NewReader(buf.Bytes())
 }
 
+// The auto-update loop resolves the CRS version at runtime. When the pin file
+// is unreachable it falls back to a constant and reinstalls it on every cycle,
+// so a stale constant quietly downgrades the rule set — which is exactly what
+// happened once the repo moved to v4.32.0 while the container still read the
+// built-in value.
+func TestDefaultCRSVersionMatchesThePinFile(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "crs-version.txt"))
+	if err != nil {
+		t.Fatalf("read crs-version.txt: %v", err)
+	}
+	pinned := strings.TrimSpace(string(b))
+	if pinned != defaultCRS {
+		t.Errorf("defaultCRS = %q, crs-version.txt = %q; a container that cannot read the file would install %q and undo the bump",
+			defaultCRS, pinned, defaultCRS)
+	}
+}
+
+func TestCRSVersionSourceReadsTheCorazaDir(t *testing.T) {
+	dir := t.TempDir()
+	corazaDir := filepath.Join(dir, "coraza")
+	if err := os.MkdirAll(corazaDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The compose stack mounts the pin next to the Coraza directory.
+	if err := os.WriteFile(filepath.Join(dir, "crs-version.txt"), []byte("v9.9.9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GATE_CORAZA_DIR", corazaDir)
+
+	version, source := CRSVersionSource()
+	if version != "v9.9.9" {
+		t.Errorf("version = %q, want v9.9.9 (read from %s)", version, source)
+	}
+	if source == "built-in fallback" {
+		t.Error("fell back to the constant despite a readable pin file")
+	}
+}
+
+func TestCRSVersionSourceReportsTheFallback(t *testing.T) {
+	t.Setenv("GATE_CORAZA_DIR", t.TempDir())
+	// Run from a directory with no pin file anywhere on the search path.
+	t.Chdir(t.TempDir())
+
+	version, source := CRSVersionSource()
+	if version != defaultCRS {
+		t.Errorf("version = %q, want the fallback %q", version, defaultCRS)
+	}
+	if source != "built-in fallback" {
+		t.Errorf("source = %q, want it reported as the fallback so the audit trail shows it", source)
+	}
+}
+
 func TestUntarGzExtractsRegularFiles(t *testing.T) {
 	dest := t.TempDir()
 	src := tarGz(t, map[string]string{

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.5.8** |
+| **Version** | **0.5.9** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -272,10 +272,41 @@ Components are **coupled**. Safe vs risky:
 - OWASP CRS [`crs-version.txt`](./crs-version.txt) **`v4.32.0`** (`.conf` + `.data`/`.map`)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.5.8** (`/api/version`, Dashboard)
+- Product images report version **0.5.9** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.5.9 - the CRS pin is finally the single source
+
+**Security**
+
+- **The auto-updater was downgrading the rule set.** `crs-version.txt` is
+  described as the single source for the CRS pin, but nothing mounted it into
+  `gate-api`. With `GATE_CORAZA_DIR=/coraza` the lookup tried `/crs-version.txt`
+  and three other paths, found none, and fell back to a hardcoded constant. So
+  every auto-update cycle reinstalled that constant over whatever was on disk.
+
+  The constant still said `v4.25.3`, so within hours of the 0.5.7 bump the WAF
+  was back on 4.25.3 — reopening the four rule-bypass advisories that 0.5.7 had
+  closed. The audit trail recorded it plainly twice a day; nobody was reading it:
+
+  ```
+  2026-12-31 09:27 | coraza | OWASP CRS v4.25.3 installed (48 rule files)
+  2026-12-31 16:46 | coraza | OWASP CRS v4.25.3 installed (48 rule files)
+  ```
+
+  Three changes, because one was not enough:
+  - the pin is now mounted read-only at `/crs-version.txt`, and the lookup also
+    checks inside `GATE_CORAZA_DIR`;
+  - the fallback constant is `v4.32.0`, with a test that fails the build when it
+    and `crs-version.txt` disagree;
+  - the audit message now names where the version came from, so
+    `version from built-in fallback` is visible instead of silent.
+
+A bump in the repo means nothing until the component that acts on it can read
+it. Verifying that the WAF loaded 4.32.0 right after deploying was not enough:
+the regression needed one update cycle to appear.
 
 ### What's new in 0.5.8 - patched base images
 
