@@ -80,7 +80,11 @@ services:
 
   gate-errors:
     # Patched for NGINX2Root and 1.30.9 CVEs (>= 1.30.9). Do not use 1.27.x.
-    image: nginx:1.30.9-alpine
+    # Built rather than pulled: the upstream alpine image ships a busybox that
+    # trails its own branch by three HIGH CVEs, and no newer tag exists.
+    build:
+      context: ./nginx
+    image: the-gate-nginx:local
     container_name: gate-errors
     restart: always
     volumes:
@@ -181,7 +185,9 @@ services:
   # second copy of it to the edge to answer a fixed 200 would be a poor trade.
   # This reuses the nginx tag the stack already pins and patches.
   waf-sink:
-    image: nginx:1.30.9-alpine
+    build:
+      context: ./nginx
+    image: the-gate-nginx:local
     container_name: gate-waf-sink
     restart: always
     volumes:
@@ -228,11 +234,16 @@ services:
       - "443:443"
     command:
       - --configFile=/etc/traefik/traefik.yml
-      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:-admin@example.com}
+      # The fallback is deliberately not a plausible-looking address. Let's
+      # Encrypt rejects example.com at account creation, so the old
+      # admin@example.com default issued no certificate and reported it only in
+      # traefik.log, which reads as "TLS is broken" rather than "set your
+      # email". An unset variable should look unset.
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:-ACME_EMAIL-is-not-set@invalid}
     environment:
       TZ: ${TZ:-Europe/Rome}
       BOUNCER_KEY_TRAEFIK: ${BOUNCER_KEY_TRAEFIK:?set BOUNCER_KEY_TRAEFIK}
-      ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+      ACME_EMAIL: ${ACME_EMAIL:-ACME_EMAIL-is-not-set@invalid}
     volumes:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./traefik/dynamic:/etc/traefik/dynamic:ro

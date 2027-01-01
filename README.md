@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.6.0** |
+| **Version** | **0.6.1** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -270,14 +270,73 @@ Components are **coupled**. Safe vs risky:
 
 - `traefik:v3.8.3` + plugins `crowdsec-bouncer-traefik-plugin` **v1.8.5** / `traefik-modsecurity-plugin` **v1.7.1** (forwards to the sidecars; holds no engine of its own)
 - `crowdsecurity/crowdsec:v1.8.3` (paired with bouncer plugin 1.8.5, which is what the bot-detection path required)
-- `postgres:16-alpine`, `nginx:1.30.9-alpine` (patched through CVE-2026-141128 and related 1.30.9 CVEs; do not use 1.27.x)
+- `postgres:16-alpine`; nginx `1.30.9-alpine` as the base of `the-gate-nginx:local` (built from [`nginx/Dockerfile`](./nginx/Dockerfile) so `gate-errors` and `waf-sink` get the busybox patches; patched through CVE-2026-141128 and related 1.30.9 CVEs; do not use 1.27.x)
 - `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` on all three WAF sidecars (engine + rule set; keep the tags identical)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.6.0** (`/api/version`, Dashboard)
+- Product images report version **0.6.1** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.6.1 - patched nginx base, and an ACME default that lied
+
+**Security**
+
+- **The two static responders ran an unpatched nginx.** `gate-errors` and the
+  new `waf-sink` pulled `nginx:1.30.9-alpine` directly, which Trivy reports with
+  9 HIGH findings: three busybox CVEs (CVE-2026-124747, CVE-2026-140044,
+  CVE-2026-38754, fixed in `1.37.0-r35`) counted once each across `busybox`,
+  `busybox-binsh` and `ssl_client`. nginx itself is on the patched 1.30.9 line;
+  what trailed was the Alpine package set of the last upstream rebuild
+  (2026-12-14), and there is no newer nginx alpine tag to move to.
+
+  Both now build from `nginx/Dockerfile`, which does `apk upgrade --no-cache` —
+  the same thing `frontend/Dockerfile` and `backend/Dockerfile` already did,
+  and which is why `the-gate-ui` measured 0 while its own base measured 9.
+  Re-measured after the change: **9 HIGH to 0**, busybox at `1.37.0-r35`.
+
+- **`ACME_EMAIL=admin@example.com` could never work.** Let's Encrypt rejects
+  that domain at account creation with *"contact email has forbidden domain"*,
+  so a deployment left on the default got no certificate and was told only in
+  `traefik.log`. It reads as "TLS is broken", not "set your email". The
+  placeholder in `.env.example` now follows the file's own `CHANGE_ME`
+  convention, and the compose fallback is `ACME_EMAIL-is-not-set@invalid`:
+  an unset variable should look unset rather than plausible.
+
+**Post-quantum TLS: deliberately unchanged**
+
+Traefik logs a warning that the default TLS options "can use a key exchange
+that is not post-quantum". It is tempting to silence it by setting
+`curvePreferences`. **Do not.** Setting that option *replaces* the Go defaults,
+which already include the hybrid exchanges. Measured on this edge:
+
+```
+Negotiated TLS1.3 group: X25519MLKEM768
+```
+
+Post-quantum is already in use for clients that support it. The warning only
+reports that classical exchanges remain possible as well, and removing that
+would lock out every client without ML-KEM. Going post-quantum *only* requires
+`minVersion: VersionTLS13` plus a PQ-only curve list, which is a compatibility
+decision, not a hardening default. A future pass that "fixes" this warning with
+a partial curve list would silently turn post-quantum off.
+
+**Upstream images, measured and declared**
+
+Not fixable from this repo; listed so the numbers are not mistaken for ours:
+
+| Image | HIGH/CRITICAL | Why |
+|---|---|---|
+| `crowdsecurity/crowdsec:v1.8.3` | 69 | 45 in the Go stdlib: built with an older toolchain. The CrowdSec *source* is clean on OSV — the gap is the build, not the code |
+| `postgres:16-alpine` | 33 | `gosu`, a dated Go binary |
+| `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` | 2 | `sqlite-libs`; no newer CRS image build yet |
+| `traefik:v3.8.3` | 3 | one busybox CVE; Traefik itself runs as a static binary |
+| `traefik/whoami:v1.12.0` | 22 | demo upstream only — delete it from compose on a real deployment |
+
+`govulncheck`, `npm audit` and OSV on Traefik 3.8.3 / CrowdSec 1.8.3 are all
+clean, which is precisely why these had to be measured separately: a clean
+source scan says nothing about the packages in the image around it.
 
 ### What's new in 0.6.0 - the WAF engine moves out of Traefik
 
