@@ -71,4 +71,4 @@ fi
 echo
 echo "The Gate UI: https://$(hostname -f 2>/dev/null || echo localhost):${GATE_PORT:-9444}"
 echo "Login: see GATE_ADMIN_USER / GATE_ADMIN_PASSWORD in .env"
-echo "Add an Application pointing at http://whoami:80 for a smoke test."
+echo "Add an Application pointing at http://waf-sink for a smoke test; it answers 200 to any path."

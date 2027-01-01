@@ -81,4 +81,4 @@ if ($env:GATE_SKIP_HUB_SCHEDULE -ne "1") {
 Write-Host ""
 Write-Host "The Gate UI: https://localhost:9444"
 Write-Host "Login: see GATE_ADMIN_USER / GATE_ADMIN_PASSWORD in .env"
-Write-Host "Add an Application pointing at http://whoami:80 for a smoke test."
+Write-Host "Add an Application pointing at http://waf-sink for a smoke test; it answers 200 to any path."

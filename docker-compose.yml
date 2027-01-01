@@ -67,16 +67,12 @@ services:
     security_opt: ["no-new-privileges:true"]
     dns: ["1.1.1.1", "8.8.8.8"]
 
-  whoami:
-    image: traefik/whoami:v1.10
-    container_name: gate-whoami
-    restart: always
-    networks:
-      gate:
-        ipv4_address: ${SUBNET_PREFIX:-172.23.223}.20
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: ["ALL"]
-    read_only: true
+  # The traefik/whoami demo upstream used to sit here on .20. It was pinned to
+  # v1.10, which Trivy reports with 30 HIGH/CRITICAL findings (Go stdlib,
+  # x/net, grpc: upstream builds it with an old toolchain), and it existed only
+  # so a first-time operator had something to point an Application at. Running
+  # it permanently on an edge host was a poor trade for that. The smoke test in
+  # the README now targets waf-sink, which is already present and patched.
 
   gate-errors:
     # Patched for NGINX2Root and 1.30.9 CVEs (>= 1.30.9). Do not use 1.27.x.

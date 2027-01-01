@@ -13,7 +13,7 @@ func validApp() models.Application {
 	return models.Application{
 		Name:        "demo",
 		Host:        "Demo.Example.COM",
-		UpstreamURL: "http://whoami:80",
+		UpstreamURL: "http://waf-sink:80",
 	}
 }
 
@@ -37,7 +37,7 @@ func TestValidateApplicationNormalises(t *testing.T) {
 func TestValidateApplicationRejectsBadUpstream(t *testing.T) {
 	for _, upstream := range []string{
 		"",
-		"whoami:80",
+		"waf-sink:80", // no scheme
 		"file:///etc/passwd",
 		"ftp://example.com",
 		"http://",

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.6.1** |
+| **Version** | **0.6.2** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -89,7 +89,7 @@ docker compose up -d --build
 Bootstrap creates `.env` (if missing), builds and starts the stack. The OWASP CRS
 is no longer downloaded: it ships inside the `owasp/modsecurity-crs` sidecars.
 
-**Smoke test:** Applications → Add → host with DNS/hosts entry → upstream `http://whoami:80` → `curl -vk https://<host>/`.
+**Smoke test:** Applications → Add → host with DNS/hosts entry → upstream `http://waf-sink` → `curl -vk https://<host>/`.
 
 ---
 
@@ -103,7 +103,10 @@ is no longer downloaded: it ships inside the `owasp/modsecurity-crs` sidecars.
 | `gate-ui` | Admin HTTPS UI |
 | `postgres` | Control-plane DB |
 | `gate-errors` | Custom error pages |
-| `whoami` | Optional test upstream |
+| `waf-crs` | ModSecurity + CRS, blocking, request bodies inspected |
+| `waf-light` | Same rules, blocking, request bodies not parsed |
+| `waf-audit` | Same rules in DetectionOnly: logs, never blocks |
+| `waf-sink` | Fixed 200 the sidecars proxy a cleared request to |
 
 Useful commands:
 
@@ -274,10 +277,30 @@ Components are **coupled**. Safe vs risky:
 - `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` on all three WAF sidecars (engine + rule set; keep the tags identical)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.6.1** (`/api/version`, Dashboard)
+- Product images report version **0.6.2** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.6.2 - the demo upstream is gone
+
+- **`traefik/whoami` removed from compose.** It was pinned to `v1.10`, which
+  Trivy reports with **30 HIGH/CRITICAL** findings — Go stdlib, `x/net` and
+  `grpc`, because upstream builds the image with an old toolchain. It was never
+  in the data path; it existed so that a first-time operator had something to
+  point an Application at. Running it permanently on an edge host was a poor
+  trade for that.
+
+  The smoke test now targets **`waf-sink`**, which is already in the stack,
+  patched, and answers 200 to any path — exactly what proving a route needs.
+  `bootstrap.sh` / `bootstrap.ps1` say so too.
+
+  *Correction to the 0.6.1 notes:* they listed this image as `v1.12.0` with 22
+  findings. That was the tag used in an isolated test stack, not the one compose
+  pinned. The shipped pin was `v1.10`, and the count was 30.
+
+- **The service table was out of date.** It still described the pre-0.6.0
+  stack; the four WAF containers are now listed.
 
 ### What's new in 0.6.1 - patched nginx base, and an ACME default that lied
 
@@ -332,7 +355,7 @@ Not fixable from this repo; listed so the numbers are not mistaken for ours:
 | `postgres:16-alpine` | 33 | `gosu`, a dated Go binary |
 | `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` | 2 | `sqlite-libs`; no newer CRS image build yet |
 | `traefik:v3.8.3` | 3 | one busybox CVE; Traefik itself runs as a static binary |
-| `traefik/whoami:v1.12.0` | 22 | demo upstream only — delete it from compose on a real deployment |
+| `traefik/whoami:v1.10` | 30 | demo upstream only; removed from compose in 0.6.2 |
 
 `govulncheck`, `npm audit` and OSV on Traefik 3.8.3 / CrowdSec 1.8.3 are all
 clean, which is precisely why these had to be measured separately: a clean
@@ -399,11 +422,11 @@ source scan says nothing about the packages in the image around it.
   locally to `apk upgrade` it would put the WAF engine back under this repo's
   maintenance, which is the arrangement 0.6.0 exists to end. Renovate watches
   the dated tags; the fix arrives with the next CRS image build.
-- `traefik/whoami:v1.12.0`, the demo upstream shipped in compose, carries
-  **22 HIGH** CVEs (Go stdlib, `x/net`, `grpc`) because upstream builds it with
-  an old toolchain. It is a sample target, not part of the data path, but it is
-  worth deleting from `docker-compose.yml` on any real deployment. The WAF sink
-  deliberately uses `nginx` instead for that reason.
+- `traefik/whoami`, the demo upstream shipped in compose, carries a large
+  number of HIGH CVEs (Go stdlib, `x/net`, `grpc`) because upstream builds it
+  with an old toolchain. It is a sample target, not part of the data path, but
+  it is worth deleting from `docker-compose.yml` on any real deployment — which
+  0.6.2 does. The WAF sink deliberately uses `nginx` instead for that reason.
 
 **Upgrading**
 
