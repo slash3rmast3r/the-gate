@@ -15,6 +15,7 @@ secrets/
 # Runtime / generated Traefik
 logs/traefik/*.log
 logs/traefik/*.json
+logs/update-hub.log
 traefik/dynamic/middlewares.yml
 traefik/dynamic/app-*.yml
 traefik/certs/

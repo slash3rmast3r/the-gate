@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -238,7 +239,13 @@ func (s *Server) autoUpdateLoop() {
 			}
 			store.AddAudit(s.db, "system", "waf-selftest", "modsecurity", msg)
 		}
-		if msg, err := protections.UpdateCrowdSecHub(s.cfg.CrowdsecContainer); err != nil {
+		// Without the socket the Hub is kept fresh outside the API (update-hub
+		// script, CrowdSec restarts). Alerting "auto-update failed" every
+		// cycle for a deliberate configuration trained people to ignore the
+		// channel, so record it once per cycle in the audit and move on.
+		if !protections.HubUpdateAvailable() {
+			store.AddAudit(s.db, "system", "auto-update", "crowdsec", "skipped: "+protections.ErrHubUpdateUnavailable.Error())
+		} else if msg, err := protections.UpdateCrowdSecHub(s.cfg.CrowdsecContainer); err != nil {
 			notify.NotifyAll(ops, "The Gate auto-update failed", "CrowdSec Hub: "+err.Error())
 			store.AddAudit(s.db, "system", "auto-update", "crowdsec", err.Error())
 		} else {
@@ -751,6 +758,11 @@ func (s *Server) wafSelfTest(c *gin.Context) {
 
 func (s *Server) updateCrowdSec(c *gin.Context) {
 	msg, err := protections.UpdateCrowdSecHub(s.cfg.CrowdsecContainer)
+	if errors.Is(err, protections.ErrHubUpdateUnavailable) {
+		// Not a server fault: this deployment is configured without it.
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "detail": msg})
 		return
@@ -764,6 +776,7 @@ func (s *Server) protectionsStatus(c *gin.Context) {
 		"waf_engine":            "owasp/modsecurity-crs (sidecar)",
 		"waf_sidecars":          s.cfg.WAFSidecars,
 		"crowdsec_container":    s.cfg.CrowdsecContainer,
+		"hub_update_via_api":    protections.HubUpdateAvailable(),
 		"auto_update":           s.cfg.AutoUpdateProtections,
 		"auto_update_hours":     s.cfg.AutoUpdateHours,
 		"authentik_forward_url": s.cfg.AuthentikForwardURL,

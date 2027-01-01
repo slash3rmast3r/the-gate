@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.6.3** |
+| **Version** | **0.6.4** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -250,8 +250,8 @@ image tag bump.
 >
 > `GATE_AUTO_UPDATE_PROTECTIONS=true` now runs the **WAF self-test** on each
 > cycle and refreshes the Hub only when the socket is mounted; without it the
-> Hub half logs `docker.sock not mounted` in the audit trail. Use the script
-> instead. The CRS itself is no longer downloaded on a timer.
+> Hub half is skipped (one `skipped:` audit line, no notification) and the
+> Settings button is disabled with an explanation. Use the script instead. The CRS itself is no longer downloaded on a timer.
 
 ### “Break-free” upgrade guidance
 
@@ -277,10 +277,40 @@ Components are **coupled**. Safe vs risky:
 - `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` on all three WAF sidecars (engine + rule set; keep the tags identical)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.6.3** (`/api/version`, Dashboard)
+- Product images report version **0.6.4** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.6.4 - the Hub button no longer promises what it cannot do
+
+**Fixes**
+
+- **"Update CrowdSec Hub" always failed with `docker.sock not mounted`.** The
+  button needs the opt-in `docker-compose.hub-update.yml` (Docker socket, i.e.
+  host root), which the default stack deliberately leaves off, yet the UI
+  offered it anyway. `/api/protections/status` now reports
+  `hub_update_via_api`; when it is false the button is disabled and Settings
+  explains how the Hub is actually refreshed. The endpoint answers `409` with
+  the same explanation instead of a `500`.
+- **The auto-update loop alerted on every cycle.** Without the socket it sent
+  "The Gate auto-update failed" to every notification channel each day, for a
+  configuration that is intentional. It now writes one `skipped:` audit line
+  and notifies nobody. Real failures with the socket mounted still alert.
+- **`update-hub.ps1 -InstallSchedule` never installed anything.** The random
+  delay was assigned as a TimeSpan, which serialises as `02:00:00` instead of
+  `PT2H`; Task Scheduler rejected the XML and the script reported success
+  regardless. It now passes the delay to the cmdlet, stops on error, and
+  checks the task exists before saying so. It does **not** need an elevated
+  shell: it registers a task for the current user.
+- **The scheduled job would not start on battery.** On a laptop host the task
+  stayed `Queued`; it is now allowed on battery (it runs for seconds).
+- **Scheduled runs left no trace.** The script now appends to
+  `logs/update-hub.log` (gitignored), including the output of `cscli`.
+
+Verified by running the registered task from Task Scheduler: index refreshed,
+items upgraded, CrowdSec restarted and healthy, the Traefik bouncer still
+validated.
 
 ### What's new in 0.6.3 - the dashboard could not read the certificate store
 

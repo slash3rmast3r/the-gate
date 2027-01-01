@@ -34,9 +34,23 @@ $Container = if ($env:GATE_CROWDSEC_CONTAINER) { $env:GATE_CROWDSEC_CONTAINER } 
 $TaskName  = "The Gate - CrowdSec Hub update"
 $LogDir    = Join-Path $Root "logs"
 
+$LogFile   = Join-Path $LogDir "update-hub.log"
+
+# Everything also goes to logs\update-hub.log: a scheduled run uses -Quiet,
+# and without the file it left no trace of whether it did anything.
+function Write-File {
+  param([string]$Line)
+  if ($DryRun) { return }
+  try {
+    New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+    Add-Content -Path $LogFile -Value $Line -Encoding UTF8
+  } catch { }
+}
 function Write-Log {
   param([string]$Message)
-  if (-not $Quiet) { Write-Host ("{0}  {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message) }
+  $line = "{0}  {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
+  Write-File $line
+  if (-not $Quiet) { Write-Host $line }
 }
 function Write-Warn {
   param([string]$Message)
@@ -64,8 +78,10 @@ function Invoke-Step {
     $ErrorActionPreference = $previous
   }
 
+  $output | ForEach-Object { Write-File "    $_" }
   if ($LASTEXITCODE -ne 0) {
     # On failure always surface what the tool said, even with -Quiet.
+    Write-File ("  FAILED ({0}): {1} {2}" -f $LASTEXITCODE, $Exe, ($Arguments -join " "))
     $output | ForEach-Object { Write-Host "  $_" }
     throw ("command failed ({0}): {1} {2}" -f $LASTEXITCODE, $Exe, ($Arguments -join " "))
   }
@@ -121,11 +137,18 @@ function Install-GateSchedule {
     -WorkingDirectory $Root
 
   # Daily with a random delay, so installations do not all hit the Hub at once.
-  $trigger = New-ScheduledTaskTrigger -Daily -At 4:17AM
-  $trigger.RandomDelay = (New-TimeSpan -Hours 2)
+  # Pass the delay to the cmdlet: assigning a TimeSpan to .RandomDelay
+  # serialises it as "02:00:00" instead of the ISO 8601 "PT2H" the Task
+  # Scheduler requires, and registration fails with "(10,31):RandomDelay".
+  $trigger = New-ScheduledTaskTrigger -Daily -At 4:17AM -RandomDelay (New-TimeSpan -Hours 2)
 
+  # Battery: the default task settings refuse to start on battery, which on a
+  # laptop host left the job "Queued" and silently skipped. It runs for
+  # seconds, so allow it.
   $settings = New-ScheduledTaskSettingsSet `
     -StartWhenAvailable `
+    -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries `
     -DontStopOnIdleEnd `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
 
@@ -135,7 +158,12 @@ function Install-GateSchedule {
   }
 
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
-    -Settings $settings -Description "Refresh the CrowdSec Hub for The Gate" -Force | Out-Null
+    -Settings $settings -Description "Refresh the CrowdSec Hub for The Gate" -Force -ErrorAction Stop | Out-Null
+
+  # Do not claim success on the strength of the cmdlet returning: check it.
+  if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+    throw "scheduled task '$TaskName' was not registered"
+  }
 
   Write-Log "installed scheduled task: $TaskName (daily 04:17, random delay up to 2h)"
   Write-Log "check with: Get-ScheduledTask -TaskName '$TaskName'"
@@ -158,6 +186,7 @@ if ($Mode -eq "auto") { $Mode = Get-Mode }
 $script:Mode = $Mode
 
 if ($Mode -eq "none") {
+  Write-Log "ERROR: CrowdSec not found (no running compose service, no container '$Container')"
   Write-Error "CrowdSec not found (no running compose service, no container '$Container')"
   exit 2
 }
