@@ -35,7 +35,12 @@ export default function Dashboard() {
   useEffect(() => {
     setLoading(true);
     setError("");
-    Promise.all([
+    // allSettled, not all: these six sources are independent, and with
+    // Promise.all a single failure blanked every card. An unreadable
+    // acme.json made the API look down and the version unknown, while both
+    // were answering fine. Each card now shows what it received, and the
+    // banner names the source that failed instead of a bare error.
+    Promise.allSettled([
       api.health(),
       api.dashboard(),
       api.protectionsStatus(),
@@ -44,15 +49,36 @@ export default function Dashboard() {
       api.audit({ limit: 5 }),
     ])
       .then(([h, d, p, c, dec, aud]) => {
-        setHealth(h);
-        setDash(d);
-        setProt(p);
-        setNearest(nearestCert(c.certificates || []));
-        const list = dec.decisions || [];
-        setDecisionCount(typeof d.active_decisions === "number" ? d.active_decisions : list.length);
-        setAudit(Array.isArray(aud) ? aud : (aud as { items?: any[] })?.items || []);
+        const failures: string[] = [];
+        const note = (label: string, r: PromiseSettledResult<unknown>) => {
+          if (r.status === "rejected") {
+            const reason = r.reason instanceof Error ? r.reason.message : String(r.reason);
+            failures.push(`${label}: ${reason}`);
+          }
+        };
+        note("health", h);
+        note("dashboard", d);
+        note("protections", p);
+        note("certificates", c);
+        note("decisions", dec);
+        note("audit", aud);
+
+        if (h.status === "fulfilled") setHealth(h.value);
+        if (d.status === "fulfilled") setDash(d.value);
+        if (p.status === "fulfilled") setProt(p.value);
+        if (c.status === "fulfilled") setNearest(nearestCert(c.value.certificates || []));
+        const activeFromDash = d.status === "fulfilled" ? d.value.active_decisions : undefined;
+        if (typeof activeFromDash === "number") {
+          setDecisionCount(activeFromDash);
+        } else if (dec.status === "fulfilled") {
+          setDecisionCount((dec.value.decisions || []).length);
+        }
+        if (aud.status === "fulfilled") {
+          const v = aud.value;
+          setAudit(Array.isArray(v) ? v : (v as { items?: any[] })?.items || []);
+        }
+        setError(failures.join(" · "));
       })
-      .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
 

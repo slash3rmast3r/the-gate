@@ -25,8 +25,25 @@ if [ "$(id -u)" = "0" ]; then
       echo "entrypoint: could not chown $dir (continuing)" >&2
   done
 
-  # acme.json is written by Traefik; we only need to read it for the
-  # certificates page, so ownership is deliberately left alone.
+  # acme.json used to be left alone on the grounds that the API "only needs
+  # to read it". That was wrong: Traefik creates it root-owned with mode 600,
+  # which nobody but root can read, so once this process stopped running as
+  # root the certificates page — and, through it, the whole dashboard — failed
+  # with "open /letsencrypt/acme.json: permission denied". Force-renew also
+  # writes to it.
+  #
+  # Handing the single file to the API user is safe for Traefik: it runs as
+  # root with the default capabilities, so ownership does not stop it, and
+  # both processes rewrite the file in place, which keeps the owner. The mode
+  # is pinned to 600 because that is what Traefik insists on; anything wider
+  # makes it refuse the store. Never touch the directory or other files here.
+  ACME_FILE="${GATE_ACME_STORAGE:-/letsencrypt/acme.json}"
+  if [ -f "$ACME_FILE" ]; then
+    if ! { chown "${GATE_UID}:${GATE_GID}" "$ACME_FILE" && chmod 600 "$ACME_FILE"; } 2>/dev/null; then
+      echo "entrypoint: could not hand $ACME_FILE to ${GATE_UID} (certificates page will fail)" >&2
+    fi
+  fi
+
   exec su-exec "${GATE_UID}:${GATE_GID}" /app/gate "$@"
 fi
 

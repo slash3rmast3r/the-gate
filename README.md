@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.6.2** |
+| **Version** | **0.6.3** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -277,10 +277,39 @@ Components are **coupled**. Safe vs risky:
 - `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` on all three WAF sidecars (engine + rule set; keep the tags identical)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.6.2** (`/api/version`, Dashboard)
+- Product images report version **0.6.3** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.6.3 - the dashboard could not read the certificate store
+
+**Fixes**
+
+- **`open /letsencrypt/acme.json: permission denied`.** Traefik creates
+  `acme.json` root-owned with mode `600`. gate-api used to run as root, so it
+  could read it; since the server drops to uid 10001 it could not, and the
+  entrypoint deliberately left the file alone on the grounds that the API "only
+  needs to read it" — which, for a `600` file owned by someone else, is exactly
+  what it cannot do. Force-renew writes to it as well.
+
+  The entrypoint now hands that single file to uid 10001 and pins it to `600`.
+  That is safe for Traefik: it runs as root with the default capabilities, so
+  ownership does not stop it, both processes rewrite the file in place (which
+  keeps the owner), and `600` is the mode Traefik requires anyway. Verified by
+  restarting Traefik afterwards: the ACME provider starts cleanly and the file
+  keeps its owner.
+
+- **One failing source blanked the whole dashboard.** It loaded six
+  independent endpoints with `Promise.all`, so the unreadable certificate store
+  made the API look down and the version unknown while both were answering.
+  It now uses `Promise.allSettled`: each card shows what it received, and the
+  banner names which source failed.
+
+This was not introduced by the recent releases, but it should have been caught
+by them: their smoke tests checked that the UI answered 200, which the static
+shell always does, rather than calling the endpoints the dashboard depends on
+with an authenticated session.
 
 ### What's new in 0.6.2 - the demo upstream is gone
 
