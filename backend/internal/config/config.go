@@ -39,7 +39,6 @@ type Config struct {
 	// set is no longer a directory this process writes to: it ships inside the
 	// sidecar image, and all gate-api does is probe these endpoints.
 	WAFSidecars           string
-	CrowdsecContainer     string
 	AutoUpdateProtections bool
 	AutoUpdateHours       int
 	// PublicBaseURL is read from GATE_PUBLIC_URL (e.g.
@@ -117,7 +116,6 @@ func FromEnv() Config {
 		OIDCRedirectURL:         getenv("GATE_OIDC_REDIRECT_URL", ""),
 		AuthentikForwardURL:     getenv("AUTHENTIK_FORWARD_URL", "http://authentik-server:9000/outpost.goauthentik.io/auth/traefik"),
 		WAFSidecars:             getenv("GATE_WAF_SIDECARS", "crs=http://waf-crs:8080,light=http://waf-light:8080,audit=http://waf-audit:8080"),
-		CrowdsecContainer:       getenv("GATE_CROWDSEC_CONTAINER", "gate-crowdsec"),
 		AutoUpdateProtections:   getenv("GATE_AUTO_UPDATE_PROTECTIONS", "false") == "true",
 		AutoUpdateHours:         hours,
 		PublicBaseURL:           strings.TrimRight(getenv("GATE_PUBLIC_URL", ""), "/"),

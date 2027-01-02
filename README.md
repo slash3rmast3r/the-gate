@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.6.5** |
+| **Version** | **0.6.6** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -139,9 +139,9 @@ Copy from [`.env.example`](./.env.example). Never commit a real `.env`.
 | `GATE_CROWDSEC_CREDENTIALS` | Path to CrowdSec `local_api_credentials.yaml` (machine JWT for **Sblocca** / write) |
 | `POSTGRES_PASSWORD` | Database password |
 | `ACME_EMAIL` | Let’s Encrypt contact |
-| `GATE_AUTO_UPDATE_PROTECTIONS` | Periodic CrowdSec Hub refresh + WAF self-test |
+| `GATE_AUTO_UPDATE_PROTECTIONS` | Periodic WAF self-test (the Hub is refreshed by `scripts/update-hub.*`) |
 | `GATE_WAF_SIDECARS` | `name=url` pairs for the ModSecurity profiles probed by the self-test |
-| `GATE_AUTO_UPDATE_HOURS` | Auto-update interval (hours) |
+| `GATE_AUTO_UPDATE_HOURS` | WAF self-test interval (hours) |
 | `GATE_GEOIP_DB` | Path to GeoLite2 Country DB inside API container |
 | `SUBNET_PREFIX` / `TZ` | Docker network prefix / timezone |
 
@@ -233,25 +233,20 @@ data directory as volumes, the official entrypoint runs its own
 already refreshes the Hub. The script does it explicitly so the outcome is
 visible in the log and does not depend on the entrypoint's 24h index heuristic.
 
-**3. From the UI** (Settings → update CrowdSec). This needs the Docker socket
-*and* the `hub-update` image target, which the override selects:
+**There is no UI button for this.** Refreshing the Hub means running `cscli` in
+the CrowdSec container, which from gate-api would need the Docker socket, i.e.
+host root for the control plane. Until 0.6.5 an opt-in override provided that
+for a Settings button; 0.6.6 removed the button, the override and the root
+image stage, since options 1 and 2 cover the need without it. WAF updates never
+needed it: they are an image tag bump.
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.hub-update.yml up -d --build
-```
-
-Socket access is equivalent to host root, so prefer option 1 and leave this
-disabled on shared or untrusted hosts. WAF updates never need it: they are an
-image tag bump.
-
-> **Note:** neither the UI button nor `cscli hub upgrade` loads the new items
-> into the running engine — CrowdSec has to restart. The script does that for
-> you unless you pass `--no-reload`.
+> **Note:** `cscli hub upgrade` does not load the new items into the running
+> engine: CrowdSec has to restart. The script does that for you unless you pass
+> `--no-reload`.
 >
-> `GATE_AUTO_UPDATE_PROTECTIONS=true` now runs the **WAF self-test** on each
-> cycle and refreshes the Hub only when the socket is mounted; without it the
-> Hub half is skipped (one `skipped:` audit line, no notification) and the
-> Settings button is disabled with an explanation. Use the script instead. The CRS itself is no longer downloaded on a timer.
+> `GATE_AUTO_UPDATE_PROTECTIONS=true` runs the **WAF self-test** on each cycle
+> and notifies on failure. It does not touch the Hub (use the script) and the
+> CRS itself is no longer downloaded on a timer.
 
 ### “Break-free” upgrade guidance
 
@@ -277,11 +272,38 @@ Components are **coupled**. Safe vs risky:
 - `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` on all three WAF sidecars (engine + rule set; keep the tags identical)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.6.5** (`/api/version`, Dashboard)
+- Product images report version **0.6.6** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
 
+### What's new in 0.6.6 - the Hub button is gone, and so is the Docker socket path
+
+**Removed**
+
+- **The Settings "Update CrowdSec Hub" button**, its endpoint
+  `POST /api/protections/update-crowdsec` (now `404`), the opt-in
+  `docker-compose.hub-update.yml` override and the root `hub-update` stage of
+  the gate-api Dockerfile, the only image that carried `docker-cli`. All of it
+  existed to let the control plane run `docker exec` through the Docker socket,
+  which is host root; on a default install the button could only fail.
+- **The Hub step of the auto-update loop**, which needed the same socket. The
+  loop now runs the WAF self-test only, so Settings labels it "WAF self-test"
+  instead of "auto-update", and `GATE_AUTO_UPDATE_*` are documented as such.
+- `hub_update_via_api` and `crowdsec_container` from `protections/status`, and
+  `GATE_CROWDSEC_CONTAINER` from the gate-api environment (the host scripts
+  still honour it).
+
+The CrowdSec Hub is still kept current: `scripts/update-hub.sh` /
+`update-hub.ps1` (daily job) and every CrowdSec restart. Settings says so.
+
+**Checked for side effects**: Go build, vet and tests; frontend typecheck and
+build; `docker compose config`; actionlint; the release workflow builds the
+default (now only) `runtime` stage, so published images are unchanged in kind.
+On the rebuilt stack: no `docker-cli` and no socket in gate-api, server as uid
+10001, every dashboard and settings endpoint `200`, WAF self-test passing on
+all three profiles, Unblock working on a test decision, the removed endpoint
+`404`.
 ### What's new in 0.6.5 - Unblock could not log in to CrowdSec
 
 **Fixes**
@@ -838,7 +860,6 @@ Headers such as `X-authentik-username` / `groups` / `email` are forwarded.
 
 ```text
 docker-compose.yml            # full stack
-docker-compose.hub-update.yml # optional docker.sock for Hub UI updates
 backend/                      # gate-api (Go)
 frontend/                     # gate-ui (React)
 traefik/                      # static + dynamic (API-managed)

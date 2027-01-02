@@ -258,8 +258,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-      # Unprivileged image without docker-cli. Override file switches this to
-      # `hub-update` when the CrowdSec Hub button is enabled.
+      # Unprivileged image without docker-cli; never mount docker.sock here.
       target: runtime
     image: the-gate-api:local
     container_name: gate-api
@@ -286,7 +285,6 @@ services:
       GATE_ERRORPAGES_DIR: /errorpages
       GATE_GEOIP_DB: ${GATE_GEOIP_DB:-/geoip/GeoLite2-Country.mmdb}
       GATE_ACME_STORAGE: /letsencrypt/acme.json
-      GATE_CROWDSEC_CONTAINER: gate-crowdsec
       GATE_AUTH_MODE: ${GATE_AUTH_MODE:-local}
       # Only these sources may set forwarded client-IP headers. Defaults to the
       # compose network (gate-ui / traefik); anything else is treated as a

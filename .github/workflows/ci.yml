@@ -185,7 +185,6 @@ jobs:
             -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-test-password-not-for-prod/' \
             .env
           docker compose -f docker-compose.yml config >/dev/null
-          docker compose -f docker-compose.yml -f docker-compose.hub-update.yml config >/dev/null
           rm -f .env
 
   docker-build:
@@ -201,10 +200,7 @@ jobs:
         with:
           context: ./backend
           # Explicit, so this matches what docker-compose.yml builds and what
-          # the smoke job pulls back out of the cache. `runtime` is also the
-          # last stage, so the default would be the same — but the Dockerfile
-          # also carries a root `hub-update` stage that must never be the one
-          # under test.
+          # the smoke job pulls back out of the cache.
           target: runtime
           push: false
           tags: the-gate-api:ci

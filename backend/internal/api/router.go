@@ -5,7 +5,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -185,7 +184,6 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 		writes.POST("/errorpages/theme", s.applyErrorTheme)
 		writes.PUT("/errorpages/:code", s.putErrorPage)
 		writes.POST("/protections/waf-selftest", s.wafSelfTest)
-		writes.POST("/protections/update-crowdsec", s.updateCrowdSec)
 	}
 
 	go s.autoUpdateLoop()
@@ -239,18 +237,8 @@ func (s *Server) autoUpdateLoop() {
 			}
 			store.AddAudit(s.db, "system", "waf-selftest", "modsecurity", msg)
 		}
-		// Without the socket the Hub is kept fresh outside the API (update-hub
-		// script, CrowdSec restarts). Alerting "auto-update failed" every
-		// cycle for a deliberate configuration trained people to ignore the
-		// channel, so record it once per cycle in the audit and move on.
-		if !protections.HubUpdateAvailable() {
-			store.AddAudit(s.db, "system", "auto-update", "crowdsec", "skipped: "+protections.ErrHubUpdateUnavailable.Error())
-		} else if msg, err := protections.UpdateCrowdSecHub(s.cfg.CrowdsecContainer); err != nil {
-			notify.NotifyAll(ops, "The Gate auto-update failed", "CrowdSec Hub: "+err.Error())
-			store.AddAudit(s.db, "system", "auto-update", "crowdsec", err.Error())
-		} else {
-			store.AddAudit(s.db, "system", "auto-update", "crowdsec", msg)
-		}
+		// The CrowdSec Hub is refreshed outside the API (scripts/update-hub.*,
+		// daily job, and every CrowdSec restart): gate-api has no Docker socket.
 		_ = s.resync()
 	}
 }
@@ -756,27 +744,10 @@ func (s *Server) wafSelfTest(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": allOK, "message": msg, "profiles": results})
 }
 
-func (s *Server) updateCrowdSec(c *gin.Context) {
-	msg, err := protections.UpdateCrowdSecHub(s.cfg.CrowdsecContainer)
-	if errors.Is(err, protections.ErrHubUpdateUnavailable) {
-		// Not a server fault: this deployment is configured without it.
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		return
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "detail": msg})
-		return
-	}
-	store.AddAudit(s.db, c.GetString("user"), "update-crowdsec", "hub", msg)
-	c.JSON(http.StatusOK, gin.H{"ok": true, "message": msg})
-}
-
 func (s *Server) protectionsStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"waf_engine":            "owasp/modsecurity-crs (sidecar)",
 		"waf_sidecars":          s.cfg.WAFSidecars,
-		"crowdsec_container":    s.cfg.CrowdsecContainer,
-		"hub_update_via_api":    protections.HubUpdateAvailable(),
 		"auto_update":           s.cfg.AutoUpdateProtections,
 		"auto_update_hours":     s.cfg.AutoUpdateHours,
 		"authentik_forward_url": s.cfg.AuthentikForwardURL,

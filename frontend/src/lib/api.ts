@@ -262,6 +262,5 @@ export const api = {
         detail: string;
       }[];
     }>("/api/protections/waf-selftest", { method: "POST" }),
-  updateCrowdSec: () => req<{ message: string }>("/api/protections/update-crowdsec", { method: "POST" }),
   protectionsStatus: () => req<any>("/api/protections/status"),
 };
