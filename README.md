@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Version** | **0.6.4** |
+| **Version** | **0.6.5** |
 | **Author** | Carlo Savino |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
 | **License** | [MIT](./LICENSE) |
@@ -277,10 +277,32 @@ Components are **coupled**. Safe vs risky:
 - `owasp/modsecurity-crs:4.32.0-apache-alpine-202612290212` on all three WAF sidecars (engine + rule set; keep the tags identical)
 - Go **1.26** builder + `golang.org/x/net` / `x/text` security bumps; `pgx/v5` remains on the patched 5.9.2 line (`govulncheck`: clean)
 - Frontend **React 18**, **react-router-dom 7**, **Vite 8**, **TypeScript 7** (`npm audit`: 0 vulnerabilities)
-- Product images report version **0.6.4** (`/api/version`, Dashboard)
+- Product images report version **0.6.5** (`/api/version`, Dashboard)
 
 **Practical cadence:** weekly intelligence (A); monthly image/plugin review (B+C); rebuild product when you change code (D).  
 After any image bump: backup → deploy → check `docker compose ps`, admin login, Dashboard, one HTTPS app, WAF/rules, certificates page.
+
+### What's new in 0.6.5 - Unblock could not log in to CrowdSec
+
+**Fixes**
+
+- **"Unblock" failed with `crowdsec machine credentials missing`.** The same
+  fault as `acme.json` in 0.6.3, on a second file: CrowdSec writes
+  `local_api_credentials.yaml` root-owned with mode `600`, so the unprivileged
+  server could not read the machine login, and bouncer keys can only read
+  decisions. The mount is read-only and the file belongs to CrowdSec, so the
+  entrypoint now copies it to a private `600` file owned by the API user on the
+  `/tmp` tmpfs and points `GATE_CROWDSEC_CREDENTIALS` at it. The password is
+  stable across CrowdSec restarts; explicit `CROWDSEC_MACHINE_ID` /
+  `CROWDSEC_MACHINE_PASSWORD` still take precedence. Verified by adding a test
+  decision on `192.0.2.123` and removing it through the API.
+- **Disabled buttons looked enabled.** There was no `:disabled` style, so the
+  Hub button from 0.6.4 looked clickable and a click did nothing. Disabled
+  buttons are now dimmed with a not-allowed cursor.
+
+> Unblocking a **CAPI** (community blocklist) decision removes it locally, but
+> CrowdSec brings it back on the next community pull while the IP is still on
+> the list. To let an IP through permanently, allowlist it in CrowdSec.
 
 ### What's new in 0.6.4 - the Hub button no longer promises what it cannot do
 

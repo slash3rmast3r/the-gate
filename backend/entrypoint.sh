@@ -44,6 +44,30 @@ if [ "$(id -u)" = "0" ]; then
     fi
   fi
 
+  # Same fault, second file: CrowdSec writes local_api_credentials.yaml
+  # root-owned 600, so uid ${GATE_UID} could not read the machine login and
+  # "Unblock" failed with "crowdsec machine credentials missing" (bouncer keys
+  # can only read decisions). The mount is read-only and the file is
+  # CrowdSec's, so copy it instead of adopting it: a private 600 copy owned by
+  # the API user, on the /tmp tmpfs, pointed to by GATE_CROWDSEC_CREDENTIALS.
+  # The password is stable across CrowdSec restarts ("Local agent already
+  # registered"); only a wiped CrowdSec database changes it, and then a
+  # gate-api restart picks the new one up. Explicit CROWDSEC_MACHINE_ID /
+  # CROWDSEC_MACHINE_PASSWORD still take precedence in the server.
+  CS_CREDS="${GATE_CROWDSEC_CREDENTIALS:-/crowdsec/local_api_credentials.yaml}"
+  if [ -f "$CS_CREDS" ]; then
+    CS_COPY_DIR=/tmp/gate-crowdsec
+    # Subshell: the umask must not leak into the server, whose files (error
+    # pages, Traefik config) other containers need to read.
+    if ( umask 077 && mkdir -p "$CS_COPY_DIR" && cp "$CS_CREDS" "$CS_COPY_DIR/credentials.yaml" &&
+         chown -R "${GATE_UID}:${GATE_GID}" "$CS_COPY_DIR" && chmod 700 "$CS_COPY_DIR" &&
+         chmod 600 "$CS_COPY_DIR/credentials.yaml" ) 2>/dev/null; then
+      export GATE_CROWDSEC_CREDENTIALS="$CS_COPY_DIR/credentials.yaml"
+    else
+      echo "entrypoint: could not prepare CrowdSec machine credentials from $CS_CREDS (unblock will fail)" >&2
+    fi
+  fi
+
   exec su-exec "${GATE_UID}:${GATE_GID}" /app/gate "$@"
 fi
 

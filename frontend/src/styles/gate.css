@@ -222,6 +222,12 @@ button, input, select, textarea { font: inherit; }
   cursor: pointer;
 }
 .btn:hover { border-color: var(--brand-2); }
+/* Without this a disabled button looked exactly like an enabled one, so a
+   click simply did nothing and gave no hint why. */
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .btn.primary {
   background: var(--brand);
   border-color: var(--brand);
