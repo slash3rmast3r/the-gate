@@ -5,7 +5,7 @@ export const BRAND = {
   company: "Over The Cloud",
   website: "https://overthecloud.it",
   websiteHost: "overthecloud.it",
-  license: "MIT",
-  copyright: "Copyright (c) 2026 Carlo Savino — Over The Cloud — https://overthecloud.it",
-  shortCredit: "© 2026 Carlo Savino — Over The Cloud · overthecloud.it · MIT",
+  license: "BSD-3-Clause",
+  copyright: "Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it",
+  shortCredit: "© 2026-2027 Carlo Savino — Over The Cloud · overthecloud.it · BSD-3-Clause",
 } as const;

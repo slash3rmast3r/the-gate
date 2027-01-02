@@ -3,9 +3,9 @@
   "private": true,
   "version": "0.6.6",
   "description": "The Gate — independent edge WAF control plane UI",
-  "author": "Carlo Savino — Over The Cloud <https://overthecloud.it>",
+  "author": "Carlo Savino <info@savinocarlo.it> (https://www.savinocarlo.it)",
   "homepage": "https://overthecloud.it",
-  "license": "MIT",
+  "license": "BSD-3-Clause",
   "type": "module",
   "scripts": {
     "dev": "vite",

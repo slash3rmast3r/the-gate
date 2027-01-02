@@ -1,6 +1,6 @@
 #!/bin/sh
-# Copyright (c) 2026 Carlo Savino — Over The Cloud — https://overthecloud.it
-# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
+# SPDX-License-Identifier: BSD-3-Clause
 #
 # Generate the admin-UI self-signed certificate at first start.
 #
