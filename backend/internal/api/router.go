@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
-// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026-2027 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
+// SPDX-License-Identifier: LicenseRef-TheGate-EULA
 
 package api
 
@@ -124,8 +124,8 @@ func NewRouter(cfg config.Config, db *gorm.DB, syncer *traefiksync.Syncer) *gin.
 			"author":    "Carlo Savino",
 			"company":   "Over The Cloud",
 			"website":   "https://overthecloud.it",
-			"license":   "BSD-3-Clause",
-			"copyright": "Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it",
+			"license":   "LicenseRef-TheGate-EULA",
+			"copyright": "Copyright (c) 2026-2027 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it",
 		})
 	})
 	r.GET("/api/auth/options", s.authOptions)
@@ -629,8 +629,8 @@ func (s *Server) dashboard(c *gin.Context) {
 		"author":               "Carlo Savino",
 		"company":              "Over The Cloud",
 		"website":              "https://overthecloud.it",
-		"license":              "BSD-3-Clause",
-		"copyright":            "Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it",
+		"license":              "LicenseRef-TheGate-EULA",
+		"copyright":            "Copyright (c) 2026-2027 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it",
 		"oidc_enabled":         s.cfg.OIDCEnabled(),
 	})
 }

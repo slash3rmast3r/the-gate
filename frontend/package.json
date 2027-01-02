@@ -5,7 +5,7 @@
   "description": "The Gate — independent edge WAF control plane UI",
   "author": "Carlo Savino <info@savinocarlo.it> (https://www.savinocarlo.it)",
   "homepage": "https://overthecloud.it",
-  "license": "BSD-3-Clause",
+  "license": "LicenseRef-TheGate-EULA",
   "type": "module",
   "scripts": {
     "dev": "vite",

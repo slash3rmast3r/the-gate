@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The Gate is released under the BSD 3-Clause License. Use the latest `main` / tagged `v*` release for production. Security fixes land on `main` first.
+The Gate is released under a proprietary End User License Agreement (free for personal, non-commercial use). Use the latest `main` / tagged `v*` release for production. Security fixes land on `main` first.
 
 ## Reporting a vulnerability
 

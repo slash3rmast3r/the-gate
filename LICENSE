@@ -1,29 +1,170 @@
-BSD 3-Clause License
+The Gate - End User License Agreement (EULA)
+Licenza d'uso per l'utente finale
 
-Copyright (c) 2026-2027 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
-All rights reserved.
+Copyright (C) 2026-2027 Carlo Savino - info@savinocarlo.it - www.savinocarlo.it
+All rights reserved. / Tutti i diritti riservati.
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
+Software: The Gate - control plane edge self-hosted (reverse proxy, WAF, bot/IP intelligence, API e UI di gestione) - nelle forme sorgente e binaria
+("il Software").
 
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
+Autore e titolare del copyright: Carlo Savino ("l'Autore").
 
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
+QUESTO SOFTWARE NON E' OPEN SOURCE. E' reso disponibile gratuitamente, ma resta
+proprietario: l'Autore conserva tutti i diritti non espressamente concessi di
+seguito.
 
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
+--------------------------------------------------------------------------
+ENGLISH VERSION FOLLOWS THE ITALIAN TEXT. / LA VERSIONE INGLESE SEGUE.
+--------------------------------------------------------------------------
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================ ITALIANO ================================
+
+1. CONCESSIONE DI LICENZA
+
+L'Autore concede a chiunque, a titolo gratuito e non esclusivo, il diritto di
+scaricare, installare, eseguire e utilizzare il Software, su un numero
+illimitato di dispositivi, per finalita' personali e non commerciali.
+
+2. REDISTRIBUZIONE CONSENTITA
+
+E' consentito ridistribuire il Software soltanto se sono soddisfatte TUTTE le
+condizioni seguenti:
+
+   a) la redistribuzione avviene a titolo gratuito, senza alcun corrispettivo
+      diretto o indiretto;
+   b) il Software e' ridistribuito nella sua forma originale e integrale, senza
+      alcuna modifica (copia verbatim dei file ufficiali pubblicati
+      dall'Autore);
+   c) sono mantenuti intatti questo file di licenza, le note di copyright,
+      l'attribuzione all'Autore e gli avvisi mostrati dal Software;
+   d) non viene lasciato intendere, in alcun modo, che la redistribuzione sia
+      ufficiale, sponsorizzata o approvata dall'Autore.
+
+3. DIVIETI
+
+Salvo autorizzazione scritta e preventiva dell'Autore, e' espressamente VIETATO:
+
+   a) modificare, adattare, tradurre o creare opere derivate del Software, e
+      distribuire a terzi versioni modificate o derivate;
+   b) utilizzare, distribuire, vendere, concedere in licenza, noleggiare o
+      sfruttare il Software, in tutto o in parte, a scopo di lucro o
+      nell'ambito di un'attivita' commerciale;
+   c) includere il Software in prodotti, bundle, raccolte o servizi a
+      pagamento, ivi compresa l'erogazione come servizio gestito o hosted a
+      terzi;
+   d) rimuovere, alterare od oscurare le note di copyright, l'attribuzione
+      all'Autore o il riferimento alla presente licenza;
+   e) rivendicare la paternita' del Software o presentarlo come proprio.
+
+4. COMPONENTI DI TERZE PARTI
+
+Il Software utilizza librerie e componenti open source di terze parti, ciascuno
+distribuito secondo la propria licenza. Tali componenti restano soggetti alle
+rispettive licenze, che prevalgono sul presente documento limitatamente alle
+porzioni di codice di loro pertinenza.
+
+5. ASSENZA DI GARANZIA
+
+IL SOFTWARE E' FORNITO "COSI' COM'E'", SENZA GARANZIE DI ALCUN TIPO, ESPRESSE O
+IMPLICITE, INCLUSE, A TITOLO ESEMPLIFICATIVO, LE GARANZIE DI COMMERCIABILITA',
+IDONEITA' PER UNO SCOPO PARTICOLARE E ASSENZA DI VIOLAZIONE DI DIRITTI ALTRUI.
+L'UTENTE UTILIZZA IL SOFTWARE A PROPRIO ESCLUSIVO RISCHIO.
+
+In particolare, il Software modifica la configurazione di reverse proxy, WAF, regole di filtraggio e certificati. Una configurazione errata puo' rendere i servizi irraggiungibili oppure esporli. E' responsabilita' esclusiva dell'utente validare le regole in ambiente di prova prima della produzione.
+
+6. LIMITAZIONE DI RESPONSABILITA'
+
+NEI LIMITI MASSIMI CONSENTITI DALLA LEGGE APPLICABILE, L'AUTORE NON POTRA'
+ESSERE RITENUTO RESPONSABILE PER ALCUN DANNO DIRETTO, INDIRETTO, INCIDENTALE,
+SPECIALE, CONSEQUENZIALE O PUNITIVO, NE' PER PERDITA DI DATI, DI PROFITTI O DI
+AVVIAMENTO, NE' PER INTERRUZIONE DI ATTIVITA', DERIVANTE DALL'USO O
+DALL'IMPOSSIBILITA' DI USARE IL SOFTWARE, ANCHE SE INFORMATO DELLA POSSIBILITA'
+DI TALI DANNI.
+
+7. CESSAZIONE
+
+La presente licenza cessa automaticamente, senza necessita' di preavviso, in
+caso di violazione di una qualsiasi delle sue condizioni. Alla cessazione
+l'utente deve interrompere l'uso del Software ed eliminarne tutte le copie.
+
+8. AUTORIZZAZIONI ULTERIORI
+
+Qualsiasi uso non consentito dalla presente licenza - in particolare l'uso
+commerciale, la modifica o la distribuzione di versioni derivate - richiede
+l'autorizzazione scritta e preventiva dell'Autore, che puo' essere richiesta a
+info@savinocarlo.it.
+
+
+================================ ENGLISH =================================
+
+1. GRANT OF LICENSE
+
+The Author grants everyone a free, non-exclusive right to download, install,
+run and use the Software on an unlimited number of devices, for personal and
+non-commercial purposes.
+
+2. PERMITTED REDISTRIBUTION
+
+Redistribution of the Software is permitted only if ALL of the following
+conditions are met:
+
+   a) it is free of charge, with no direct or indirect consideration;
+   b) the Software is redistributed in its original and complete form, without
+      any modification (verbatim copies of the official files published by the
+      Author);
+   c) this license file, the copyright notices, the attribution to the Author
+      and the notices displayed by the Software are kept intact;
+   d) it is not implied in any way that the redistribution is official,
+      sponsored or endorsed by the Author.
+
+3. RESTRICTIONS
+
+Except with the Author's prior written permission, it is expressly PROHIBITED
+to:
+
+   a) modify, adapt, translate or create derivative works of the Software, and
+      distribute modified or derivative versions to third parties;
+   b) use, distribute, sell, sublicense, rent or exploit the Software, in whole
+      or in part, for profit or as part of a commercial activity;
+   c) include the Software in paid products, bundles, collections or services,
+      including offering it as a managed or hosted service to third parties;
+   d) remove, alter or obscure the copyright notices, the attribution to the
+      Author, or the reference to this license;
+   e) claim authorship of the Software or present it as one's own.
+
+4. THIRD-PARTY COMPONENTS
+
+The Software uses third-party open source libraries and components, each
+distributed under its own license. Those components remain subject to their
+respective licenses, which prevail over this document for the portions of code
+they cover.
+
+5. NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. THE USER USES THE
+SOFTWARE ENTIRELY AT THEIR OWN RISK.
+
+In particular, the Software changes reverse proxy, WAF, filtering rule and certificate configuration. A wrong configuration may make services unreachable or expose them. Validating rules in a test environment before production is the user's sole responsibility.
+
+6. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE AUTHOR SHALL NOT BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE
+DAMAGES, NOR FOR ANY LOSS OF DATA, PROFITS OR GOODWILL, NOR FOR BUSINESS
+INTERRUPTION, ARISING OUT OF THE USE OF OR INABILITY TO USE THE SOFTWARE, EVEN
+IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+7. TERMINATION
+
+This license terminates automatically, without notice, upon breach of any of
+its conditions. Upon termination the user must stop using the Software and
+delete all copies of it.
+
+8. FURTHER PERMISSIONS
+
+Any use not permitted by this license - in particular commercial use,
+modification or distribution of derivative versions - requires the Author's
+prior written permission, which may be requested at info@savinocarlo.it.

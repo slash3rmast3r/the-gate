@@ -1,6 +1,6 @@
 #!/bin/sh
-# Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
-# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026-2027 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
+# SPDX-License-Identifier: LicenseRef-TheGate-EULA
 #
 # gate-api used to run the server as root. It still starts as root so that the
 # bind-mounted directories (owned by root on the host) can be adopted, then

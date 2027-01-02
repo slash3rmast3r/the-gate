@@ -2,8 +2,8 @@ module github.com/overthecloud/the-gate
 
 go 1.26.0
 
-// Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
-// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026-2027 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it
+// SPDX-License-Identifier: LicenseRef-TheGate-EULA
 
 require (
 	github.com/gin-contrib/sessions v0.0.5

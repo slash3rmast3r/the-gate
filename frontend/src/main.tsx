@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it | SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026-2027 Carlo Savino — info@savinocarlo.it — www.savinocarlo.it | SPDX-License-Identifier: LicenseRef-TheGate-EULA */
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";

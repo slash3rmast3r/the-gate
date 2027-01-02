@@ -7,7 +7,7 @@
 | **Version** | **0.6.6** |
 | **Author** | Carlo Savino — [info@savinocarlo.it](mailto:info@savinocarlo.it) — [www.savinocarlo.it](https://www.savinocarlo.it) |
 | **Company** | [Over The Cloud](https://overthecloud.it) |
-| **License** | [BSD 3-Clause](./LICENSE) — free to use; keep copyright and license text |
+| **License** | [Proprietary EULA](./LICENSE) — free for personal, non-commercial use; no modification, no commercial use |
 | **Security** | [SECURITY.md](./SECURITY.md) |
 
 The Gate is **not** a binary fork of SafeLine. It orchestrates open components (Traefik, CrowdSec, ModSecurity/OWASP CRS) with an application-centric admin UI.
@@ -893,10 +893,10 @@ renovate.json                 # dependency updates
 The Gate
 Copyright (c) 2026-2027 Carlo Savino
 info@savinocarlo.it — www.savinocarlo.it
-SPDX-License-Identifier: BSD-3-Clause
+SPDX-License-Identifier: LicenseRef-TheGate-EULA
 ```
 
-Released under the [BSD 3-Clause License](./LICENSE): free to use, modify and redistribute, including commercially, as long as you **keep the copyright notice and license text**. The author's name may not be used to endorse or promote derived products without prior written permission.
+Released under the [The Gate End User License Agreement](./LICENSE). **This software is not open source.** It is free to download, install and use for personal, non-commercial purposes. Redistribution is allowed only free of charge and in unmodified form, keeping the copyright notice, the license text and the notices displayed by the software. Modification, derivative works and any commercial or for-profit use require the author's prior written permission (info@savinocarlo.it).
 Third-party components keep their own licenses — [`NOTICE`](./NOTICE).
 
 **Over The Cloud** — [https://overthecloud.it](https://overthecloud.it)
